@@ -18,7 +18,8 @@
     "db:studio": "npm --prefix server run db:studio",
     "live": "node scripts/live.mjs",
     "pack:extension": "node scripts/pack-extension.mjs",
-    "character": "node scripts/add-character.mjs"
+    "character": "node scripts/add-character.mjs",
+    "size": "node scripts/check-size.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
