@@ -1,0 +1,122 @@
+/*
+ * Wordle's world: flat, solid colour on a deep slate table. No gradients and
+ * no glow — the colour of a tile is the whole message, so it gets to be loud.
+ * Rounded, soft-shadowed pieces so it feels made, not drawn.
+ */
+.wd {
+  --wd-bg: #0f1217;
+  --wd-panel: #181c24;
+  --wd-raised: #222733;
+  --wd-line: #323947;
+  --wd-ink: #f6f2ea;
+  --wd-mute: #9aa1ae;
+  --wd-hit: #1f9d5c;
+  --wd-hit-ink: #ffffff;
+  --wd-near: #f2b53a;
+  --wd-near-ink: #231703;
+  --wd-miss: #3a404c;
+  --wd-miss-ink: #e9e6df;
+  --wd-accent: #ff6b4a;
+  --wd-accent-ink: #1d0905;
+  --wd-you: #6c8cff;
+  --wd-tile: clamp(2.6rem, min(7.4svh, 15vw), 3.9rem);
+  background: var(--wd-bg);
+  color: var(--wd-ink);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.wd-display { font-family: Archivo, Inter, system-ui, sans-serif; font-stretch: 110%; letter-spacing: -0.02em; }
+.wd-eyebrow { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--wd-mute); }
+
+/* Tiles */
+.wd-row { display: grid; grid-template-columns: repeat(5, var(--wd-tile)); gap: 0.4rem; }
+.wd-tile {
+  width: var(--wd-tile);
+  height: var(--wd-tile);
+  display: grid;
+  place-items: center;
+  border-radius: 0.85rem;
+  background: var(--wd-panel);
+  box-shadow: inset 0 0 0 2px var(--wd-line);
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 800;
+  font-size: calc(var(--wd-tile) * 0.5);
+  text-transform: uppercase;
+  color: var(--wd-ink);
+  transform-style: preserve-3d;
+}
+.wd-tile.filled { box-shadow: inset 0 0 0 2px #5b6475; animation: wd-pop 0.12s ease-out; }
+.wd-tile.m2 { background: var(--wd-hit); color: var(--wd-hit-ink); box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.7); }
+.wd-tile.m1 { background: var(--wd-near); color: var(--wd-near-ink); box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.7); }
+.wd-tile.m0 { background: var(--wd-miss); color: var(--wd-miss-ink); box-shadow: none; }
+.wd-tile.flip { animation: wd-flip 0.5s ease-in-out both; animation-delay: calc(var(--i) * 0.18s); }
+.wd-row.shake { animation: wd-shake 0.42s ease-in-out; }
+.wd-row.win .wd-tile { animation: wd-flip 0.5s ease-in-out both, wd-hop 0.5s ease-out both; animation-delay: calc(var(--i) * 0.18s), calc(0.95s + var(--i) * 0.08s); }
+.wd-row.pending .wd-tile.filled { animation: wd-wait 0.9s ease-in-out infinite; animation-delay: calc(var(--i) * 0.08s); }
+
+/* The colour lands halfway through the turn, so the tile shows grey on the way up. */
+@keyframes wd-flip {
+  0% { transform: rotateX(0); background: var(--wd-panel); color: var(--wd-ink); box-shadow: inset 0 0 0 2px #5b6475; }
+  49% { transform: rotateX(90deg); background: var(--wd-panel); color: var(--wd-ink); box-shadow: inset 0 0 0 2px #5b6475; }
+  50% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+@keyframes wd-pop { 0% { transform: scale(0.86); } 60% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes wd-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-7px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(4px); } }
+@keyframes wd-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-14px); } 70% { transform: translateY(2px); } }
+@keyframes wd-wait { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+/* Keyboard */
+.wd-keys { display: flex; flex-direction: column; gap: 0.45rem; width: 100%; max-width: 31rem; }
+.wd-keyrow { display: flex; justify-content: center; gap: 0.35rem; }
+.wd-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: clamp(2.9rem, 6.6svh, 3.5rem);
+  border-radius: 0.7rem;
+  background: var(--wd-raised);
+  color: var(--wd-ink);
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  box-shadow: 0 3px 0 0 #12151b;
+  transition: transform 0.08s ease, background-color 0.25s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.wd-key:active { transform: translateY(2px); box-shadow: 0 1px 0 0 #12151b; }
+.wd-key.wide { flex-grow: 1.6; font-size: 0.72rem; letter-spacing: 0.06em; }
+.wd-key.m2 { background: var(--wd-hit); color: var(--wd-hit-ink); }
+.wd-key.m1 { background: var(--wd-near); color: var(--wd-near-ink); }
+.wd-key.m0 { background: #262a33; color: #6d7381; }
+.wd-key:focus-visible, .wd-btn:focus-visible, .wd-chip:focus-visible { outline: 2px solid var(--wd-you); outline-offset: 2px; }
+.wd-key:disabled { opacity: 0.45; }
+
+/* Other people's boards: colour only, letters stay theirs. */
+.wd-mini { display: grid; grid-template-columns: repeat(5, 0.62rem); gap: 0.18rem; }
+.wd-mini span { width: 0.62rem; height: 0.62rem; border-radius: 0.2rem; background: var(--wd-panel); box-shadow: inset 0 0 0 1px var(--wd-line); }
+.wd-mini span.m2 { background: var(--wd-hit); box-shadow: none; }
+.wd-mini span.m1 { background: var(--wd-near); box-shadow: none; }
+.wd-mini span.m0 { background: var(--wd-miss); box-shadow: none; }
+.wd-mini.open { grid-template-columns: repeat(5, 1.05rem); }
+.wd-mini.open span { width: 1.05rem; height: 1.05rem; border-radius: 0.3rem; display: grid; place-items: center; font-size: 0.6rem; font-weight: 800; text-transform: uppercase; }
+.wd-mini.open span.m1 { color: var(--wd-near-ink); }
+
+.wd-card { background: var(--wd-panel); border-radius: 1.25rem; box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.8); }
+
+/* Buttons and choices */
+.wd-btn { border-radius: 999px; font-weight: 700; padding: 0.8rem 1.7rem; font-size: 0.92rem; transition: transform 0.15s ease, background-color 0.2s ease; }
+.wd-btn:hover { transform: translateY(-1px); }
+.wd-btn:active { transform: scale(0.97); }
+.wd-btn.primary { background: var(--wd-accent); color: var(--wd-accent-ink); box-shadow: 0 10px 24px -12px rgba(255, 107, 74, 0.9); }
+.wd-btn.quiet { background: var(--wd-raised); color: var(--wd-ink); }
+.wd-btn:disabled { opacity: 0.45; transform: none; }
+.wd-chips { display: inline-flex; gap: 0.3rem; padding: 0.3rem; border-radius: 999px; background: var(--wd-panel); }
+.wd-chip { min-width: 3.4rem; padding: 0.5rem 0.9rem; border-radius: 999px; font-weight: 700; font-size: 0.85rem; color: var(--wd-mute); transition: background-color 0.2s ease, color 0.2s ease; }
+.wd-chip[aria-checked='true'] { background: var(--wd-ink); color: var(--wd-bg); }
+
+.wd-toast { background: var(--wd-ink); color: var(--wd-bg); border-radius: 999px; padding: 0.45rem 1rem; font-weight: 700; font-size: 0.82rem; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.9); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wd-tile.flip, .wd-row.win .wd-tile, .wd-row.shake, .wd-tile.filled, .wd-row.pending .wd-tile.filled { animation: none; }
+}

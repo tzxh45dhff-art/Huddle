@@ -14,7 +14,7 @@ import './gamePicker.css'
  * at the top so anyone walking in can jump straight in.
  */
 
-export type GameId = 'mafia' | 'truthdare' | 'draw' | 'knowme' | 'trivia' | 'songquiz' | 'penfight' | 'geo' | 'fightkaro' | 'platformer'
+export type GameId = 'mafia' | 'truthdare' | 'draw' | 'knowme' | 'trivia' | 'songquiz' | 'penfight' | 'geo' | 'fightkaro' | 'platformer' | 'wordle'
 
 type Entry = {
   id: GameId
@@ -38,8 +38,9 @@ const GAMES: Entry[] = [
   { id: 'draw', title: 'Draw and guess', line: 'One draws, everyone races to guess.', lo: 2, hi: 99, label: '2+ players', accent: '#FFC247', rgb: '255,194,71', bg: 'linear-gradient(150deg,#80500f 0%,#45260a 55%,#1f1107 100%)', cls: 'gp-c4' },
   { id: 'knowme', title: 'How well do you know me?', line: 'Answer about yourself. They guess. Truth comes out.', lo: 2, hi: 99, label: '2+ players', accent: '#D88BFF', rgb: '216,139,255', bg: 'linear-gradient(155deg,#521c78 0%,#2a1050 55%,#150a2e 100%)', cls: 'gp-c4' },
   { id: 'trivia', title: 'Live trivia', line: 'Bollywood, cricket, films, everything. Fastest wins.', lo: 1, hi: 99, label: '1+ players', accent: '#5CC8FF', rgb: '92,200,255', bg: 'linear-gradient(155deg,#14437f 0%,#0c2757 55%,#07142f 100%)', cls: 'gp-c4' },
-  { id: 'songquiz', title: 'Guess the song', line: 'A few seconds of a track. Name it first.', lo: 1, hi: 99, label: '1+ players', accent: '#4FE3A3', rgb: '79,227,163', bg: 'linear-gradient(150deg,#0f5240 0%,#0a2e27 55%,#06161a 100%)', cls: 'gp-c7 wide' },
-  { id: 'penfight', title: 'Pen fight', line: 'A last-bench rivalry. Flick, spin, stay on the desk.', lo: 1, hi: 2, label: '1–2 players', accent: '#9B8CFF', rgb: '155,140,255', bg: 'linear-gradient(155deg,#41309a 0%,#221a5a 55%,#100b2e 100%)', cls: 'gp-c5' },
+  { id: 'songquiz', title: 'Guess the song', line: 'A few seconds of a track. Name it first.', lo: 1, hi: 99, label: '1+ players', accent: '#4FE3A3', rgb: '79,227,163', bg: 'linear-gradient(150deg,#0f5240 0%,#0a2e27 55%,#06161a 100%)', cls: 'gp-c4' },
+  { id: 'penfight', title: 'Pen fight', line: 'A last-bench rivalry. Flick, spin, stay on the desk.', lo: 1, hi: 2, label: '1–2 players', accent: '#9B8CFF', rgb: '155,140,255', bg: 'linear-gradient(155deg,#41309a 0%,#221a5a 55%,#100b2e 100%)', cls: 'gp-c4' },
+  { id: 'wordle', title: 'Wordle', line: 'Same word for everyone. Six tries. First to crack it wins.', lo: 1, hi: 12, label: '1–12 players', accent: '#F2B53A', rgb: '242,181,58', bg: '#1A2A22', cls: 'gp-c4' },
 ]
 
 const RANGES: Record<string, [number, number]> = { any: [0, 99], '1': [1, 1], '2': [2, 2], '3-5': [3, 5], '6+': [6, 99] }

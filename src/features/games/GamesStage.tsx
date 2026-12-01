@@ -8,6 +8,7 @@ import { useGameSession } from '@/features/games/useGameSession'
 import type { GamePlayer } from '@/features/games/types'
 import { DrawSetup, DrawTable, type DrawView } from '@/features/party/DrawGame'
 import { KnowMeSetup, KnowMeTable, type KnowMeView } from '@/features/party/KnowMe'
+import { WordleSetup, WordleTable, type WordleView } from '@/features/party/wordle/Wordle'
 import { QuizTable, SongQuizSetup, TriviaSetup, type QuizView } from '@/features/party/Quiz'
 import { GamePicker, type GameId } from '@/features/party/GamePicker'
 import { TruthDareSetup, TruthDareTable, type TruthDareView } from '@/features/party/TruthDare'
@@ -309,6 +310,29 @@ export function GamesStage({
           ))}
 
         {screen === 'knowme' &&
+        {screen === 'wordle' &&
+          (party.party?.game === 'wordle' ? (
+            <WordleTable
+              party={party.party as PartyState<WordleView>}
+              selfId={selfId}
+              error={party.error}
+              act={(action, payload) => party.act(action, payload, 8000)}
+              onJoin={() => void party.join()}
+              onRematch={() => {
+                const view = party.party!.view as WordleView
+                void party.start('wordle', { rounds: view.rounds, roundSeconds: view.roundSeconds })
+              }}
+              onLeaveTable={() => {
+                void party.dismiss()
+                setScreen('picker')
+              }}
+            />
+          ) : party.party ? (
+            <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
+          ) : (
+            <WordleSetup error={party.error} onStart={(options) => void party.start('wordle', options)} />
+          ))}
+
           (party.party?.game === 'knowme' ? (
             <KnowMeTable
               party={party.party as PartyState<KnowMeView>}

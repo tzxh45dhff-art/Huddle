@@ -13,6 +13,7 @@ import { geoGame } from '../games/geo.js'
 import { trivia } from '../games/trivia.js'
 import { songQuiz } from '../games/songquiz.js'
 import { truthDare } from '../games/truthdare.js'
+import { wordle } from '../games/wordle.js'
 import { prisma } from '../models/prisma.js'
 import { presenceFor } from '../services/presence.service.js'
 import { socketUser } from './presence.gateway.js'
@@ -46,6 +47,7 @@ const GAMES: Record<string, AnyGame> = {
   [geoGame.id]: geoGame,
   [platformer.id]: platformer,
   [trapDash.id]: trapDash,
+  [wordle.id]: wordle,
 }
 
 /**
