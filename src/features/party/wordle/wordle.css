@@ -74,21 +74,22 @@
   min-width: 0;
   height: clamp(2.9rem, 6.6svh, 3.5rem);
   border-radius: 0.7rem;
-  background: var(--wd-raised);
-  color: var(--wd-ink);
+  background: #4a5263;
+  color: #ffffff;
   font-weight: 700;
   font-size: 0.95rem;
   text-transform: uppercase;
-  box-shadow: 0 3px 0 0 #12151b;
+  box-shadow: 0 3px 0 0 #2a2f3a;
   transition: transform 0.08s ease, background-color 0.25s ease;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.wd-key:active { transform: translateY(2px); box-shadow: 0 1px 0 0 #12151b; }
+.wd-key:active { transform: translateY(2px); box-shadow: 0 1px 0 0 #2a2f3a; }
 .wd-key.wide { flex-grow: 1.6; font-size: 0.72rem; letter-spacing: 0.06em; }
-.wd-key.m2 { background: var(--wd-hit); color: var(--wd-hit-ink); }
-.wd-key.m1 { background: var(--wd-near); color: var(--wd-near-ink); }
-.wd-key.m0 { background: #262a33; color: #6d7381; }
+.wd-key.m2 { background: var(--wd-hit); color: var(--wd-hit-ink); box-shadow: 0 3px 0 0 #146b3e; }
+.wd-key.m1 { background: var(--wd-near); color: var(--wd-near-ink); box-shadow: 0 3px 0 0 #a87a1c; }
+/* Used and not in the word: sunk into the table, so it reads as spent at a glance. */
+.wd-key.m0 { background: #191c23; color: #4f5562; box-shadow: inset 0 0 0 1px #262a33; }
 .wd-key:focus-visible, .wd-btn:focus-visible, .wd-chip:focus-visible { outline: 2px solid var(--wd-you); outline-offset: 2px; }
 .wd-key:disabled { opacity: 0.45; }
 
@@ -114,6 +115,9 @@
 .wd-chips { display: inline-flex; gap: 0.3rem; padding: 0.3rem; border-radius: 999px; background: var(--wd-panel); }
 .wd-chip { min-width: 3.4rem; padding: 0.5rem 0.9rem; border-radius: 999px; font-weight: 700; font-size: 0.85rem; color: var(--wd-mute); transition: background-color 0.2s ease, color 0.2s ease; }
 .wd-chip[aria-checked='true'] { background: var(--wd-ink); color: var(--wd-bg); }
+
+.wd-veil { background: rgba(15, 18, 23, 0.9); }
+.wd-timebar { transform-origin: left; transition: transform 0.25s linear; }
 
 .wd-toast { background: var(--wd-ink); color: var(--wd-bg); border-radius: 999px; padding: 0.45rem 1rem; font-weight: 700; font-size: 0.82rem; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.9); }
 
