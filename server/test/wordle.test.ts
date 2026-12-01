@@ -61,20 +61,27 @@ describe('wordle', () => {
     assert.deepEqual(tryGuess(s, { id: 'x', name: 'Stranger' }, 'crane'), { error: 'Join the game to play' })
   })
 
-  it('scores fewer tries higher, rewards the first solver, and reveals once everyone is done', () => {
+  it('the first correct guess wins the round on the spot, for fewer tries more points', () => {
     let s = start()
     s = act(s, r, 'guess', { word: 'slate' })
+    s = act(s, a, 'guess', { word: 'slate' })
     s = act(s, a, 'guess', { word: 'crane' })
-    assert.equal(s.phase, 'play', 'Rohan is still going')
-    assert.equal(s.scores.a, 100 + 5 * 25 + 50)
-    assert.deepEqual(tryGuess(s, a, 'slate'), { error: 'You’ve got it — wait for the others' })
-    s = act(s, r, 'guess', { word: 'crane' })
-    assert.equal(s.phase, 'reveal')
-    assert.equal(s.scores.r, 100 + 4 * 25 + 25)
+    assert.equal(s.phase, 'reveal', 'nobody waits for Rohan')
+    assert.equal(s.scores.a, 100 + 4 * 25)
+    assert.equal(s.scores.r, 0)
+    assert.deepEqual(s.history[0], { word: 'crane', winner: 'a', tries: 2, points: 200 })
+    assert.deepEqual(tryGuess(s, r, 'crane'), { error: 'Wait for the next word' })
     const shown = wordle.view(s, 'r') as { word: string; boards: Record<string, { guesses: string[] }> }
     assert.equal(shown.word, 'crane')
-    assert.deepEqual(shown.boards.a!.guesses, ['crane'])
-    assert.deepEqual(s.history[0]!.tries, { a: 1, r: 2 })
+    assert.deepEqual(shown.boards.a!.guesses, ['slate', 'crane'], 'everyone’s letters come out with the word')
+  })
+
+  it('a word nobody finds scores nobody', () => {
+    let s = start()
+    for (const word of ['slate', 'pious', 'dwarf', 'thumb', 'glyph', 'mixed']) s = act(s, a, 'guess', { word })
+    for (const word of ['slate', 'pious', 'dwarf', 'thumb', 'glyph', 'mixed']) s = act(s, r, 'guess', { word })
+    assert.equal(s.phase, 'reveal')
+    assert.deepEqual(s.history[0], { word: 'crane', winner: null, tries: null, points: 0 })
   })
 
   it('runs out of tries after six, and the clock ends a round for everyone', () => {
@@ -83,7 +90,7 @@ describe('wordle', () => {
     assert.deepEqual(tryGuess(s, a, 'crane'), { error: 'No tries left this round' })
     s = act(s, null, 'timeup', { round: 0 })
     assert.equal(s.phase, 'reveal')
-    assert.equal(s.history[0]!.tries.a, null)
+    assert.equal(s.history[0]!.winner, null)
     s = act(s, null, 'next', { round: 0 })
     assert.equal(s.round, 1)
     assert.equal(s.phase, 'play')

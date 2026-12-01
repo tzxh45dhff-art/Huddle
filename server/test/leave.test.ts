@@ -30,8 +30,8 @@ describe('leaving mid-game', () => {
   it('wordle: their board goes, and a round only waiting on them is revealed', () => {
     let s = wordle.start([a, r], { rounds: 3, roundSeconds: 180 }, ctx())
     s.word = 'crane'
-    s = ok(wordle.act(s, a, 'guess', { word: 'crane' }, ctx())) as Wordle
-    assert.equal(s.phase, 'play')
+    for (const word of ['slate', 'pious', 'dwarf', 'thumb', 'glyph', 'mixed']) s = ok(wordle.act(s, a, 'guess', { word }, ctx())) as Wordle
+    assert.equal(s.phase, 'play', 'Aditi is out of tries; the round waits on Rohan')
     s = wordle.leave!(s, 'r', ctx())!
     assert.deepEqual(s.players.map((p) => p.id), ['a'])
     assert.equal(s.boards.r, undefined)

@@ -26,7 +26,7 @@ export type WordleView = {
   solved: string[]
   roundSeconds: number
   deadline: number | null
-  history: { word: string; tries: Record<string, number | null> }[]
+  history: { word: string; winner: string | null; tries: number | null; points: number }[]
 }
 
 type Reply = { ok?: boolean; error?: string }
@@ -59,6 +59,70 @@ function Tiles({ word, marks, size = 'md' }: { word: string; marks?: string; siz
         </span>
       ))}
     </div>
+  )
+}
+
+/** Who found the word, for how much, and where everyone stands — then the next word. */
+function RoundResult({ view, selfId, left }: { view: WordleView; selfId: string | undefined; left: number }) {
+  const result = view.history.at(-1)
+  if (!result) return null
+  const winner = view.players.find((p) => p.id === result.winner)
+  const mine = winner?.id === selfId
+  const last = view.round + 1 >= view.rounds
+  const ranked = [...view.players].sort((x, y) => (view.scores[y.id] ?? 0) - (view.scores[x.id] ?? 0))
+  const seconds = Math.ceil(left / 1000)
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="wd-veil absolute inset-0 z-20 flex items-center justify-center p-4"
+      role="status"
+      aria-live="polite"
+    >
+      <motion.div
+        initial={{ y: 24, scale: 0.96 }}
+        animate={{ y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+        className="wd-card flex w-full max-w-[26rem] flex-col items-center px-6 pb-6 pt-7 text-center"
+      >
+        <p className="wd-eyebrow">Word {view.round + 1} of {view.rounds}</p>
+        <h3 className={cn('wd-display mt-2 text-[clamp(1.7rem,6vw,2.2rem)] font-extrabold', winner ? 'text-[var(--wd-ink)]' : 'text-[var(--wd-mute)]')}>
+          {winner ? (mine ? 'You got it!' : `${winner.name} got it!`) : 'Nobody got it'}
+        </h3>
+        {winner && result.tries ? (
+          <p className="mt-1.5 text-[0.95rem] font-semibold text-[var(--wd-mute)]">
+            in {result.tries} {result.tries === 1 ? 'try' : 'tries'}
+            <span className="ml-2 rounded-full bg-[var(--wd-hit)] px-2.5 py-0.5 text-[0.85rem] font-extrabold text-[var(--wd-hit-ink)]">+{result.points}</span>
+          </p>
+        ) : (
+          <p className="mt-1.5 text-[0.95rem] font-semibold text-[var(--wd-mute)]">The word was</p>
+        )}
+        <div className="mt-5">
+          <Tiles word={result.word} />
+        </div>
+        <ol className="mt-6 w-full divide-y divide-[var(--wd-line)] overflow-hidden rounded-2xl bg-[var(--wd-bg)] text-left">
+          {ranked.slice(0, 6).map((p, i) => (
+            <li key={p.id} className={cn('flex items-center justify-between gap-3 px-4 py-2.5', p.id === result.winner && 'bg-[var(--wd-raised)]')}>
+              <span className="flex min-w-0 items-center gap-2.5">
+                <span className="w-4 text-center text-[0.78rem] font-bold tabular-nums text-[var(--wd-mute)]">{i + 1}</span>
+                <span className={cn('truncate text-[0.9rem] font-semibold', p.id === selfId && 'text-[var(--wd-you)]')}>{p.id === selfId ? 'You' : p.name}</span>
+                {p.id === result.winner && <span className="rounded-full bg-[var(--wd-hit)] px-2 text-[0.7rem] font-extrabold text-[var(--wd-hit-ink)]">+{result.points}</span>}
+              </span>
+              <span className="wd-display text-[1rem] font-extrabold tabular-nums">{view.scores[p.id] ?? 0}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-5 w-full">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--wd-raised)]" aria-hidden>
+            <div className="wd-timebar h-full rounded-full bg-[var(--wd-near)]" style={{ transform: `scaleX(${Math.min(1, left / 8000)})` }} />
+          </div>
+          <p className="mt-2 text-[0.82rem] font-semibold text-[var(--wd-mute)]">
+            {last ? 'Final scores' : 'Next word'} in {seconds}
+          </p>
+        </div>
+      </motion.div>
+    </motion.div>
   )
 }
 
@@ -233,7 +297,6 @@ export function WordleTable({
   }
 
   const reveal = view.phase === 'reveal'
-  const myTries = selfId ? view.history.at(-1)?.tries[selfId] : undefined
 
   return (
     <div className="wd relative flex min-h-full flex-col items-center px-4 pb-5 pt-3">
@@ -324,15 +387,12 @@ export function WordleTable({
         )}
       </AnimatePresence>
 
-      {/* What goes under the board: the keyboard, or the answer once the round is over. */}
+      {/* The round's result, over everything, until the next word. */}
+      <AnimatePresence>{reveal && <RoundResult view={view} selfId={selfId} left={left} />}</AnimatePresence>
+
+      {/* Under the board: the keyboard, or why there isn't one. */}
       {reveal ? (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="wd-card flex w-full max-w-[31rem] flex-col items-center gap-3 px-5 py-5 text-center" role="status">
-          <p className="wd-eyebrow">{myTries ? `You got it in ${myTries}` : 'The word was'}</p>
-          {view.word && <Tiles word={view.word} />}
-          <p className="text-[0.82rem] text-[var(--wd-mute)]">
-            {view.round + 1 >= view.rounds ? 'Scores' : 'Next word'} in {Math.ceil(left / 1000)}
-          </p>
-        </motion.div>
+        <div className="h-[11rem]" aria-hidden />
       ) : !playing ? (
         <div className="wd-card flex w-full max-w-[31rem] flex-col items-center gap-3 px-5 py-5 text-center">
           <p className="text-[0.9rem] text-[var(--wd-mute)]">You’re watching this one.</p>
@@ -340,8 +400,8 @@ export function WordleTable({
         </div>
       ) : done ? (
         <div className="wd-card w-full max-w-[31rem] px-5 py-5 text-center" role="status">
-          <p className="wd-display text-[1.2rem] font-extrabold">{me?.solved ? 'Nice — got it!' : 'Out of tries'}</p>
-          <p className="mt-1 text-[0.85rem] text-[var(--wd-mute)]">Waiting for the others, or the clock.</p>
+          <p className="wd-display text-[1.2rem] font-extrabold">Out of tries</p>
+          <p className="mt-1 text-[0.85rem] text-[var(--wd-mute)]">Watch the others — first to find it takes the round.</p>
         </div>
       ) : (
         <div className="wd-keys" aria-label="Keyboard">

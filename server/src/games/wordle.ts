@@ -7,12 +7,12 @@ import { byFreshness, type Ctx, type GameDef, type Player } from './engine.js'
  * Everyone gets the same secret five-letter word and their own six tries.
  * While a round is on, you see your own letters and only the colours of
  * everyone else's rows — enough to feel the pressure, never enough to copy.
- * When everybody has finished, or the clock runs out, the word and every
- * board are shown.
  *
- * Solving scores more the fewer tries it took, and the first two people to
- * solve get a bonus, so speed matters but a careful solve still beats a lucky
- * slow one. Played alone it is plain Wordle with a clock.
+ * The first person to find the word wins the round on the spot: everyone's
+ * screen shows who got it, in how many tries, and the scores, then the next
+ * word comes up. If nobody finds it — everyone out of tries, or the clock —
+ * the word is shown and nobody scores. Fewer tries scores more, so a sharp
+ * solve beats a lucky one. Played alone it is plain Wordle with a clock.
  */
 
 /** One letter per position: 2 right place, 1 in the word elsewhere, 0 not in it. */
@@ -35,15 +35,17 @@ export type Wordle = {
   deadline: number | null
   deck: string[]
   played: string[]
-  /** Each finished round, for the end screen. */
-  history: { word: string; tries: Record<string, number | null> }[]
+  /** Each finished round: who won it, in how many tries, for how much — for the round screen and the end. */
+  history: { word: string; winner: string | null; tries: number | null; points: number }[]
 }
 
 type Options = { rounds: number; roundSeconds: number }
 
 export const TRIES = 6
-const REVEAL_MS = 7000
-const SPEED_BONUS = [50, 25]
+const REVEAL_MS = 8000
+
+/** What finding the word is worth: more for fewer tries. */
+export const pointsFor = (tries: number) => 100 + (TRIES - tries) * 25
 
 /** Colours for one guess, counting repeated letters the way Wordle does. */
 export function mark(guess: string, word: string): Marks {
@@ -79,14 +81,9 @@ function deal(state: Wordle, ctx: Ctx) {
   ctx.schedule(state.roundSeconds * 1000, 'timeup', { round: state.round })
 }
 
-function reveal(state: Wordle, ctx: Ctx) {
-  state.history.push({
-    word: state.word,
-    tries: Object.fromEntries(state.players.map((p) => {
-      const board = state.boards[p.id]
-      return [p.id, board?.solvedAt != null ? board.guesses.length : null]
-    })),
-  })
+function reveal(state: Wordle, ctx: Ctx, winner: string | null = null) {
+  const tries = winner ? (state.boards[winner]?.guesses.length ?? null) : null
+  state.history.push({ word: state.word, winner, tries, points: tries ? pointsFor(tries) : 0 })
   state.phase = 'reveal'
   state.deadline = ctx.now() + REVEAL_MS
   ctx.clearSchedule()
@@ -174,10 +171,12 @@ export const wordle: GameDef<Wordle, Options> = {
     board.guesses.push(guess)
     board.marks.push(marks)
     if (marks === '22222') {
+      /* First to find it takes the round, and the round ends for everyone. */
       board.solvedAt = ctx.now()
-      const place = state.solved.length
       state.solved.push(by.id)
-      state.scores[by.id] = (state.scores[by.id] ?? 0) + 100 + (TRIES - board.guesses.length) * 25 + (SPEED_BONUS[place] ?? 0)
+      state.scores[by.id] = (state.scores[by.id] ?? 0) + pointsFor(board.guesses.length)
+      reveal(state, ctx, by.id)
+      return state
     }
 
     if (state.players.every((p) => finished(state.boards[p.id] ?? emptyBoard()))) reveal(state, ctx)
