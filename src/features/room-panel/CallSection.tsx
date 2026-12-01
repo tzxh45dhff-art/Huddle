@@ -148,10 +148,16 @@ export function CallSection({
         </p>
       )}
 
+      {call.gameMuted && (
+        <p className="px-1 pt-2.5 text-center text-[0.7rem] leading-relaxed text-dusk" role="status">
+          The game has your mic off for now. It comes back on its own.
+        </p>
+      )}
+
       <div className="mt-3 flex items-center justify-center gap-2">
         <ControlButton
           on={!call.muted}
-          label={call.muted ? 'Unmute' : 'Mute'}
+          label={call.gameMuted ? 'Muted by the game for now' : call.muted ? 'Unmute' : 'Mute'}
           onClick={call.toggleMute}
         >
           {call.muted ? <MicOff aria-hidden className="size-4" /> : <Mic aria-hidden className="size-4" />}

@@ -8,12 +8,12 @@ import type { MafiaOptions, Phase, Role } from './types'
 
 export const ROLE_GUIDE: Record<Role, { night: string; win: string; tip: string }> = {
   villager: {
-    night: 'You have no power — you just mark who you suspect. It’s a private hunch for the case file; it can’t hurt anyone.',
+    night: 'You have no power — you just mark who you suspect. It’s a private hunch to compare with tomorrow’s alibis; it can’t hurt anyone.',
     win: 'when every member of the Family has been hanged.',
     tip: 'By day, listen for who changes their story and who defends whom. Your vote is your weapon.',
   },
   mafia: {
-    night: 'Each night you and the Family choose one person to kill. If you disagree, a coin decides.',
+    night: 'Each night you and the Family choose one person to kill. Most picks wins; a tie is random. The Godfather’s pick takes priority.',
     win: 'when the Family equal the town in number.',
     tip: 'By day, act like an ordinary citizen. Steer suspicion onto someone else — gently.',
   },
@@ -57,7 +57,7 @@ export const PHASE_GUIDE: Partial<Record<Phase, { title: string; story: string; 
     plain: ({ withAIs }) =>
       withAIs
         ? 'Discuss who might be in the Family. Type in Table talk to question the AIs — say someone’s name and they’ll answer you. When you’ve heard enough, tap “Ready to vote”.'
-        : 'Talk it over out loud — who seemed nervous, who defended whom? When you’ve heard enough, tap “Ready to vote”. Voting starts once most of you are ready.',
+        : 'Type in Table talk or talk on the call — whose alibi changed, who defended whom? When you’ve heard enough, tap “Ready to vote”. Voting starts once most of you are ready.',
   },
   vote: {
     title: 'Nominations',
@@ -67,16 +67,16 @@ export const PHASE_GUIDE: Partial<Record<Phase, { title: string; story: string; 
   defence: {
     title: 'The trial',
     story: 'The accused gets the floor. One chance to talk their way out.',
-    plain: ({ accused, withAIs }) =>
+    plain: ({ accused }) =>
       accused
-        ? `You’re on trial! ${withAIs ? 'Type your defence in Table talk' : 'Speak up'} — convince them you’re innocent. Tap “I rest my case” when you’re done.`
+        ? `You’re on trial! Type your defence in Table talk or speak on the call — convince them you’re innocent. Tap “I rest my case” when you’re done.`
         : 'Read what the accused says in their defence. Next, you’ll decide: guilty or innocent.',
   },
   judgement: {
     title: 'The judgement',
     story: 'The room goes quiet. The town decides.',
     plain: ({ accused }) =>
-      accused ? 'The town is voting on you. A tie means you walk free.' : 'Vote Guilty to hang them, or Innocent to let them go. A tie means they walk free. If they’re hanged, their card is revealed.',
+      accused ? 'The town is voting on you. A tie means you walk free.' : 'Vote Guilty to hang them, or Innocent to let them go. A tie means they walk free. A role is shown only if the house rules allow it.',
   },
 }
 

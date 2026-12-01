@@ -43,13 +43,14 @@ export function MafiaSetup({
   /* A surprise is dressed as the house story until the cards say otherwise. */
   const look = ARCS[arc === 'surprise' ? 'bombay' : arc]
   const [where, setWhere] = useState<Where>('online')
-  const [night, setNight] = useState(45)
-  const [day, setDay] = useState(180)
-  const [vote, setVote] = useState(45)
+  const [night, setNight] = useState(30)
+  const [day, setDay] = useState(90)
+  const [vote, setVote] = useState(30)
   const [reveal, setReveal] = useState(true)
   const [godfather, setGodfather] = useState(true)
   const [jester, setJester] = useState(false)
-  const [story, setStory] = useState(true)
+  const [story, setStory] = useState(false)
+  const [openingDiscussion, setOpeningDiscussion] = useState(true)
   const [randomPowers, setRandomPowers] = useState(true)
   /* The host's own deal. Null is "recommended for this many" — and stays that way as people come and go. */
   const [familyWanted, setFamily] = useState<number | null>(null)
@@ -73,8 +74,9 @@ export function MafiaSetup({
   const customised = familyWanted !== null || doctorsWanted !== null || detectivesWanted !== null
 
   return (
-    <div className="noir noir-room relative flex h-full min-h-0 w-full flex-col overflow-y-auto overflow-x-hidden" data-arc={look.id} data-lenis-prevent>
+    <div className="noir noir-room relative flex h-full min-h-0 w-full flex-col overflow-hidden" data-arc={look.id} data-lenis-prevent>
       <div className="noir-grain" aria-hidden />
+      <div className="min-h-0 flex-1 overflow-y-auto" data-lenis-prevent>
       <div className="relative mx-auto grid w-full max-w-6xl gap-8 px-4 pb-10 pt-6 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:px-8 lg:pt-10">
         {/* The table. */}
         <div className="flex flex-col items-center">
@@ -84,7 +86,7 @@ export function MafiaSetup({
             Somebody at this table works for the Family. By morning, somebody else will be dead.
           </p>
           <p className="font-type mt-2 max-w-md text-center text-[0.8rem] text-[var(--noir-paper-dim)]/80">
-            Never played? No need to read rules — the story explains everything as it goes.
+            Read your card, trade alibis, then find the Family. Type or talk — both work.
           </p>
           {/* On a phone: a compact roster — everyone readable, nothing squeezed round an ellipse. */}
           <ul className="mt-6 grid w-full grid-cols-2 gap-1.5 sm:hidden" aria-label="Players">
@@ -242,13 +244,14 @@ export function MafiaSetup({
           <Field label="How long">
             <div className="divide-y divide-[var(--noir-ink-2)]/15">
               <Duration title="Night" note="to choose in the dark" value={night} options={[30, 45, 60]} format={(s) => `${s}s`} onChange={setNight} />
-              <Duration title="Discussion" note="to argue it out" value={day} options={[120, 180, 300]} format={(s) => `${s / 60} min`} onChange={setDay} />
-              <Duration title="Voting" note="to nominate, then to judge" value={vote} options={[30, 45, 60]} format={(s) => `${s}s`} onChange={setVote} />
+              <Duration title="Discussion" note="to argue it out" value={day} options={[60, 90, 120, 180]} format={(s) => `${s}s`} onChange={setDay} />
+              <Duration title="Voting" note="to nominate, then to judge" value={vote} options={[20, 30, 45, 60]} format={(s) => `${s}s`} onChange={setVote} />
             </div>
           </Field>
 
           <Field label="House rules">
-            <Toggle on={story} onChange={setStory} title="Tell the story first" note="A one-minute narrated opening that explains the game — best for new players" />
+            <Toggle on={story} onChange={setStory} title="Tell the story first" note="Optional narrated rules before the cards. You can skip or continue at any time" />
+            <Toggle on={openingDiscussion} onChange={setOpeningDiscussion} title="Meet before nightfall" note="45 seconds to trade alibis before anyone can be eliminated" />
             <Toggle on={reveal} onChange={setReveal} title="Reveal the dead" note="Show a role when its owner dies" />
             <Toggle on={godfather} onChange={setGodfather} title="The Godfather" note="7+ players · reads clean to the Inspector" />
             <Toggle on={jester} onChange={setJester} title="The Jester" note="6+ players · wins if the town hangs them" />
@@ -259,22 +262,22 @@ export function MafiaSetup({
               {error}
             </p>
           )}
-
-          <div className="mt-6 flex items-center justify-end gap-4">
-            <span className="font-type text-[0.84rem] text-[var(--noir-ink-5)]">{can ? 'Press the seal to deal' : n < 4 ? 'Four seats at least — add an AI player or wait for friends' : ''}</span>
-            <motion.button
-              type="button"
-              disabled={!can}
-              whileHover={can ? { rotate: -8, scale: 1.04 } : undefined}
-              whileTap={can ? { scale: 0.92 } : undefined}
-              onClick={() => onStart({ nightSeconds: night, daySeconds: day, voteSeconds: vote, reveal, godfather, jester, together: where === 'table', bots: ai, story, arc, randomPowers: auto, family: auto ? null : familyWanted, doctors: auto ? null : doctorsWanted, detectives: auto ? null : detectivesWanted })}
-              className="relative grid size-24 place-items-center rounded-full bg-[radial-gradient(circle_at_35%_30%,var(--noir-blood-bright),var(--noir-blood)_70%)] text-[var(--noir-on-accent)] shadow-[0_10px_24px_-8px_rgba(80,10,5,.9),inset_0_-4px_10px_rgba(0,0,0,.35)] outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-[var(--noir-ink-2)] focus-visible:ring-offset-2 disabled:opacity-40"
-            >
-              <span className="absolute inset-2 rounded-full border-2 border-dashed border-[var(--noir-on-accent)]/40" />
-              <span className="font-deco relative text-[1.15rem] tracking-wider">{starting ? '…' : 'Deal'}</span>
-            </motion.button>
-          </div>
         </div>
+      </div>
+      </div>
+      <div className="relative z-10 flex shrink-0 items-center justify-between gap-4 border-t border-[var(--noir-brass)]/30 bg-[var(--noir-panel)] px-5 py-3">
+        <span className="font-type text-[0.84rem] text-[var(--noir-paper)]">{can ? 'Ready for the first alibis?' : n < 4 ? 'Four seats at least — add an AI player or wait for friends' : ''}</span>
+        <motion.button
+          type="button"
+          disabled={!can}
+          whileHover={can ? { rotate: -8, scale: 1.04 } : undefined}
+          whileTap={can ? { scale: 0.92 } : undefined}
+          onClick={() => onStart({ nightSeconds: night, daySeconds: day, voteSeconds: vote, reveal, godfather, jester, together: where === 'table', bots: ai, story, openingDiscussion, arc, randomPowers: auto, family: auto ? null : familyWanted, doctors: auto ? null : doctorsWanted, detectives: auto ? null : detectivesWanted })}
+          className="relative grid h-12 w-28 place-items-center rounded-md bg-[radial-gradient(circle_at_35%_30%,var(--noir-blood-bright),var(--noir-blood)_70%)] text-[var(--noir-on-accent)] shadow-[0_10px_24px_-8px_rgba(80,10,5,.9),inset_0_-4px_10px_rgba(0,0,0,.35)] outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-[var(--noir-ink-2)] focus-visible:ring-offset-2 disabled:opacity-40"
+        >
+          <span className="absolute inset-2 rounded-md border-2 border-dashed border-[var(--noir-on-accent)]/40" />
+          <span className="font-deco relative text-[1.15rem] tracking-wider">{starting ? '…' : 'Deal'}</span>
+        </motion.button>
       </div>
     </div>
   )

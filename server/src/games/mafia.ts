@@ -40,6 +40,8 @@ export type Options = {
   rematch: boolean
   /** Open with the story — the city, the cast, the Family, how a day works — before the cards. */
   story: boolean
+  /** Meet and bluff before anyone can be eliminated. */
+  openingDiscussion: boolean
   /** AI players to fill the table. */
   bots: number
   /** The story: one the host chose, or a surprise — one this room hasn't played lately. */
@@ -163,6 +165,7 @@ export type Mafia = {
   lastReplyAt: number
   /** AIs answering AIs today — capped, so the table never talks itself in circles. */
   replies: number
+  lastActiveRound: number
 }
 
 /* ── timings ───────────────────────────────────────────────────────────── */
@@ -224,9 +227,9 @@ const TALKING = ['day', 'vote', 'defence', 'judgement']
  * the night, a couple of remarks in the day, a vote, a verdict. Called after
  * the phase's own clock is set (setting a clock clears every timer).
  */
-function planBots(state: Mafia, ctx: Ctx) {
+function planBots(state: Mafia, ctx: Ctx, only?: string) {
   if (state.paused !== null || state.deadline === null) return
-  const bots = living(state).filter(isBot)
+  const bots = living(state).filter((p) => isBot(p) && (!only || p.id === only))
   if (!bots.length) return
   const span = Math.max(0, state.deadline - ctx.now())
   const between = (lo: number, hi: number) => Math.round(lo + ctx.random(Math.max(1, Math.round(Math.max(hi, lo + 1) - lo))))
@@ -490,12 +493,13 @@ function enterNight(state: Mafia, ctx: Ctx) {
 /** The Family's choice: the Godfather's word if he gave one, else the most-picked, a coin for a tie. */
 export function familyChoice(state: Mafia, ctx: Pick<Ctx, 'random'>): string | null {
   const family = living(state).filter((p) => isFamily(p.role))
-  const boss = family.find((p) => p.role === 'godfather' && state.picks[p.id])
+  const valid = (id: string | undefined) => !!id && !!seat(state, id)?.alive && !isFamily(seat(state, id)!.role)
+  const boss = family.find((p) => p.role === 'godfather' && valid(state.picks[p.id]))
   if (boss) return state.picks[boss.id]!
   const counts = new Map<string, number>()
   for (const member of family) {
     const target = state.picks[member.id]
-    if (target) counts.set(target, (counts.get(target) ?? 0) + 1)
+    if (valid(target)) counts.set(target!, (counts.get(target!) ?? 0) + 1)
   }
   if (!counts.size) return null
   const top = Math.max(...counts.values())
@@ -509,7 +513,7 @@ function resolveNight(state: Mafia, ctx: Ctx) {
   const patients: Record<string, string> = {}
   for (const doctor of living(state).filter((p) => p.role === 'doctor')) {
     const patient = state.picks[doctor.id]
-    if (!patient) continue
+    if (!patient || !seat(state, patient)?.alive) continue
     patients[doctor.id] = patient
     if (patient === doctor.id && !state.selfSaved.includes(doctor.id)) state.selfSaved.push(doctor.id)
   }
@@ -518,7 +522,7 @@ function resolveNight(state: Mafia, ctx: Ctx) {
   /* Every Inspector opens a file; with two, they share the police file. */
   for (const detective of living(state).filter((p) => p.role === 'detective')) {
     const filed = state.picks[detective.id]
-    if (!filed) continue
+    if (!filed || !seat(state, filed)?.alive) continue
     /* The Godfather's papers are in order. */
     const family = seat(state, filed)!.role === 'mafia'
     state.files.push({ round: state.round, target: filed, family })
@@ -584,7 +588,7 @@ function enterDay(state: Mafia, ctx: Ctx) {
   state.step += 1
   state.ready = []
   state.narration = null
-  schedule(state, ctx, state.options.daySeconds * 1000)
+  schedule(state, ctx, state.round === 0 ? 45_000 : state.options.daySeconds * 1000)
   planBots(state, ctx)
   return state
 }
@@ -712,6 +716,8 @@ function afterVerdict(state: Mafia, ctx: Ctx) {
   if (state.verdict?.jester) return enterOver(state, 'jester', ctx)
   const winner = winnerOf(state)
   if (winner) return enterOver(state, winner, ctx)
+  // Two entire rounds without a person playing: close an abandoned table.
+  if (living(state).some((p) => !isBot(p)) && state.round - state.lastActiveRound >= 2) return enterOver(state, null, ctx)
   return enterNight(state, ctx)
 }
 
@@ -747,13 +753,13 @@ const STORY_DEAL = 'The cards come round the table, face down. Turn yours over �
  * dropped its connection at the deal comes back.
  */
 function canJoin(state: Mafia) {
-  const early = state.phase === 'prologue' || state.phase === 'deal' || (state.phase === 'night' && state.round === 1)
+  const early = state.phase === 'prologue' || state.phase === 'deal' || (state.phase === 'day' && state.round === 0) || (state.phase === 'night' && state.round === 1)
   if (!early) return false
   if (state.players.some(isBot)) return true
   return state.phase === 'prologue' && state.players.length < MAX_PLAYERS
 }
 
-const SECONDS = { night: [30, 45, 60], day: [120, 180, 300], vote: [30, 45, 60] }
+const SECONDS = { night: [30, 45, 60], day: [60, 90, 120, 180, 300], vote: [20, 30, 45, 60] }
 const pickFrom = (allowed: number[], raw: unknown, fallback: number) => (allowed.includes(raw as number) ? (raw as number) : fallback)
 const countFrom = (raw: unknown) => (Number.isInteger(raw) && (raw as number) >= 0 && (raw as number) <= MAX_PLAYERS ? (raw as number) : null)
 const cleanText = (raw: unknown) => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, 240) : '')
@@ -792,9 +798,9 @@ export const mafia: GameDef<Mafia, Options> = {
   options(raw) {
     const body = (raw ?? {}) as Record<string, unknown>
     return {
-      nightSeconds: pickFrom(SECONDS.night, body.nightSeconds, 45),
-      daySeconds: pickFrom(SECONDS.day, body.daySeconds, 180),
-      voteSeconds: pickFrom(SECONDS.vote, body.voteSeconds, 45),
+      nightSeconds: pickFrom(SECONDS.night, body.nightSeconds, 30),
+      daySeconds: pickFrom(SECONDS.day, body.daySeconds, 90),
+      voteSeconds: pickFrom(SECONDS.vote, body.voteSeconds, 30),
       reveal: body.reveal !== false,
       godfather: body.godfather !== false,
       jester: body.jester === true,
@@ -804,8 +810,9 @@ export const mafia: GameDef<Mafia, Options> = {
       family: countFrom(body.family),
       doctors: countFrom(body.doctors),
       detectives: countFrom(body.detectives),
-      /* A first game opens with the story; a rematch goes straight to the cards. */
-      story: body.story !== false && body.rematch !== true,
+      /* The narrated story is opt-in; the cards explain each role during a quick start. */
+      story: body.story === true && body.rematch !== true,
+      openingDiscussion: body.openingDiscussion !== false,
       bots: Number.isInteger(body.bots) ? Math.min(MAX_PLAYERS - 1, Math.max(0, body.bots as number)) : 0,
       arc: isArc(body.arc) ? body.arc : 'surprise',
       randomPowers: body.randomPowers !== false,
@@ -869,6 +876,7 @@ export const mafia: GameDef<Mafia, Options> = {
       botTokens: Object.fromEntries(shuffle(players, ctx).map((player, i) => [player.id, `seat_${i + 1}`])),
       lastReplyAt: 0,
       replies: 0,
+      lastActiveRound: 0,
     }
     return options.story ? showPage(state, 0, ctx) : enterDeal(state, ctx)
   },
@@ -897,7 +905,7 @@ export const mafia: GameDef<Mafia, Options> = {
           return state.after === 'verdict' ? enterVerdict(state, ctx) : enterDawn(state, ctx)
         }
         /* A late story still gets its full reading. */
-        if ((state.phase === 'prologue' || state.phase === 'dawn' || state.phase === 'verdict') && state.deadline !== null && state.paused === null) {
+        if ((state.phase === 'prologue' || state.phase === 'dawn' || state.phase === 'verdict') && state.deadline !== null && state.paused === null && !state.next.length) {
           const need = ctx.now() + readMs(narration.text) + READ_PAD_MS
           if (need > state.deadline) schedule(state, ctx, need - ctx.now())
         }
@@ -960,7 +968,8 @@ export const mafia: GameDef<Mafia, Options> = {
         state.thinking = state.thinking.filter((t) => t.key !== thought.key)
         const bot = seat(state, thought.id)
         const when: Record<Job, Phase[]> = { talk: ['day', 'vote', 'defence', 'judgement'], vote: ['vote'], judge: ['judgement'], defence: ['defence'] }
-        if (!bot || !bot.alive || !when[thought.job].includes(state.phase)) return state
+        if (state.paused !== null || !bot || !bot.alive || !isBot(bot) || !when[thought.job].includes(state.phase)) return state
+        if (state.phase === 'defence' && bot.id !== state.accused) return state
         if (typeof payload.plan === 'string' && payload.plan.trim()) {
           state.botPlans ??= {}
           state.botPlans[bot.id] = payload.plan.replace(/\s+/g, ' ').trim().slice(0, 140)
@@ -1004,7 +1013,7 @@ export const mafia: GameDef<Mafia, Options> = {
         case 'prologue':
           return state.page + 1 < storyPages(state).length ? showPage(state, state.page + 1, ctx) : enterDeal(state, ctx)
         case 'deal':
-          return enterNight(state, ctx)
+          return state.options.openingDiscussion ? enterDay(state, ctx) : enterNight(state, ctx)
         case 'night':
           return resolveNight(state, ctx)
         case 'hush':
@@ -1012,7 +1021,7 @@ export const mafia: GameDef<Mafia, Options> = {
         case 'dawn':
           return enterDay(state, ctx)
         case 'day':
-          return enterVote(state, ctx)
+          return state.round === 0 ? enterNight(state, ctx) : enterVote(state, ctx)
         case 'vote':
           return resolveNomination(state, ctx)
         case 'defence':
@@ -1040,6 +1049,7 @@ export const mafia: GameDef<Mafia, Options> = {
     }
 
     if (prev.paused !== null && PLAY.has(action)) return { error: 'The game is paused' }
+    if (!isBot(me) && PLAY.has(action) && prev.lastActiveRound !== prev.round) prev = { ...prev, lastActiveRound: prev.round }
 
     switch (action) {
       case 'end': {
@@ -1054,6 +1064,9 @@ export const mafia: GameDef<Mafia, Options> = {
         if (prev.paused !== null || prev.deadline === null) return prev
         const state: Mafia = structuredClone(prev)
         state.host = host
+        // Pending model completions belong to the pre-pause moment.
+        state.thinking = []
+        state.step += 1
         ctx.clearSchedule()
         state.paused = Math.max(1000, prev.deadline - ctx.now())
         state.deadline = null
@@ -1081,11 +1094,11 @@ export const mafia: GameDef<Mafia, Options> = {
       }
 
       case 'seen': {
-        if (prev.phase !== 'deal' || prev.seen.includes(by.id)) return prev
+        if (!['deal', 'day', 'night'].includes(prev.phase) || prev.seen.includes(by.id)) return prev
         const state: Mafia = structuredClone(prev)
         state.seen.push(by.id)
         /* Everyone has looked: a few seconds to take it in, then nightfall. */
-        if (state.players.every((p) => state.seen.includes(p.id)) && (state.deadline ?? 0) - ctx.now() > SEEN_GRACE_MS) {
+        if (state.phase === 'deal' && people(state, ctx).every((p) => state.seen.includes(p.id)) && (state.deadline ?? 0) - ctx.now() > SEEN_GRACE_MS) {
           state.step += 1
           schedule(state, ctx, SEEN_GRACE_MS)
         }
@@ -1118,6 +1131,7 @@ export const mafia: GameDef<Mafia, Options> = {
         const text = cleanText(payload.text)
         if (!text || !me.alive || isBot(me)) return prev
         if (!TALKING.includes(prev.phase)) return { error: 'The table is quiet at night' }
+        if (prev.phase === 'defence' && by.id !== prev.accused) return { error: 'Let the accused finish their defence' }
         const state: Mafia = structuredClone(prev)
         hear(state, by.id, text, payload.heard === true ? 'heard' : 'say', ctx)
         if (state.phase === 'defence' && by.id === state.accused) state.plea = state.plea ? `${state.plea} ${text}`.slice(-480) : text
@@ -1155,10 +1169,11 @@ export const mafia: GameDef<Mafia, Options> = {
          * of the living people are ready too. When they are, the AIs follow
          * within a few seconds.
          */
-        const folk = living(state).filter((p) => !isBot(p))
+        const active = expected(state, ctx)
+        const folk = active.filter((p) => !isBot(p))
         const folkReady = folk.filter((p) => state.ready.includes(p.id)).length
         const peopleAgree = folk.length === 0 || folkReady > folk.length / 2
-        if (peopleAgree && state.ready.length > living(state).length / 2) return enterVote(state, ctx)
+        if (peopleAgree && active.filter((p) => state.ready.includes(p.id)).length > active.length / 2) return state.round === 0 ? enterNight(state, ctx) : enterVote(state, ctx)
         if (peopleAgree && !isBot(me)) {
           for (const bot of living(state).filter((p) => isBot(p) && !state.ready.includes(p.id))) {
             ctx.schedule(1_500 + ctx.random(2_500), 'bot', { step: state.step, id: bot.id, job: 'ready' })
@@ -1174,8 +1189,9 @@ export const mafia: GameDef<Mafia, Options> = {
         const state: Mafia = structuredClone(prev)
         state.next.push(by.id)
         /* Everyone has read it: on with the game. */
-        const allSeen = state.phase !== 'deal' || state.players.every((p) => state.seen.includes(p.id))
-        if (allSeen && people(state, ctx).every((p) => state.next.includes(p.id))) closeSoon(state, ctx, CONTINUE_MS)
+        const readers = people(state, ctx).filter((p) => state.phase === 'deal' || state.phase === 'prologue' || p.alive)
+        const allSeen = state.phase !== 'deal' || readers.every((p) => state.seen.includes(p.id))
+        if (allSeen && readers.every((p) => state.next.includes(p.id))) closeSoon(state, ctx, CONTINUE_MS)
         return state
       }
       case 'skip': {
@@ -1292,6 +1308,7 @@ export const mafia: GameDef<Mafia, Options> = {
             line: ROLE_INFO[me.role].line,
             seen: state.seen.includes(viewer),
             pick: state.picks[viewer] ?? null,
+            hunch: state.suspicions.filter((s) => s.by === viewer).map(({ round, target }) => ({ round, target })).at(-1) ?? null,
             lastProtected: me.role === 'doctor' ? (state.patients[me.id] ?? null) : null,
             selfSaveUsed: me.role === 'doctor' ? state.selfSaved.includes(me.id) : false,
             files: me.role === 'detective' || ghost || over ? state.files : [],
@@ -1373,11 +1390,9 @@ export const mafia: GameDef<Mafia, Options> = {
       delete chair.bot
       /* The AI never needed to look; the person does. */
       state.seen = state.seen.filter((id) => id !== from)
-      /* Taking over mid-night: the AI's choice, if it made one, becomes theirs to keep or change. */
-      if (state.picks[from]) {
-        state.picks[player.id] = state.picks[from]!
-        delete state.picks[from]
-      }
+      // Incoming actions follow the chair. The new person chooses for themselves.
+      delete state.picks[from]
+      for (const id of Object.keys(state.picks)) if (state.picks[id] === from) state.picks[id] = player.id
       state.thinking = state.thinking.filter((t) => t.id !== from)
       state.botTokens[player.id] = state.botTokens[from] ?? `seat_${state.players.length}`
       delete state.botTokens[from]
@@ -1391,10 +1406,43 @@ export const mafia: GameDef<Mafia, Options> = {
       state.players.forEach((p, i) => (p.role = roles[i]!))
     }
     /* Time to read the card they were just handed. */
-    if (state.phase === 'deal' && (state.deadline ?? 0) - ctx.now() < SEEN_GRACE_MS * 2) {
+    if (['deal', 'night'].includes(state.phase) && state.paused !== null) {
+      state.paused = Math.max(state.paused, SEEN_GRACE_MS * 2)
+    } else if (['deal', 'night'].includes(state.phase) && (state.deadline ?? 0) - ctx.now() < SEEN_GRACE_MS * 2) {
       state.step += 1
       schedule(state, ctx, SEEN_GRACE_MS * 2)
+      planBots(state, ctx)
     }
+    return state
+  },
+
+  /*
+   * Someone walked out mid-game. One of the story's AIs sits down in their
+   * chair — their card, their night choice still to make — so the deal stays
+   * exactly as fair as it was and nobody's secret changes. It says so at the
+   * table. With no people left, there is no game.
+   */
+  leave(prev, playerId, ctx) {
+    const chair = seat(prev, playerId)
+    if (!chair || isBot(chair) || prev.phase === 'over') return null
+    const state: Mafia = structuredClone(prev)
+    if (!state.players.some((p) => p.id !== playerId && !isBot(p))) return enterOver(state, null, ctx)
+    const taken = new Set(state.players.filter(isBot).map((p) => p.bot))
+    const personas = ARCS[state.arc].personas
+    const free = personas.map((_, i) => i).filter((i) => !taken.has(i))
+    if (!free.length) return null
+    const persona = free[ctx.random(free.length)]!
+    const mine = seat(state, playerId)!
+    const leaver = mine.name
+    mine.bot = persona
+    mine.name = personas[persona]!.name
+    mine.cover = personas[persona]!.blurb
+    mine.presence = state.options.together ? 'table' : 'online'
+    if (state.host === playerId) state.host = state.players.find((p) => !isBot(p))!.id
+    state.thinking = state.thinking.filter((t) => t.id !== playerId)
+    if (!state.seen.includes(playerId)) state.seen.push(playerId)
+    hear(state, playerId, `${leaver} had to go. I’ll take their seat from here.`, 'bot', ctx)
+    if (mine.alive) planBots(state, ctx, playerId)
     return state
   },
 

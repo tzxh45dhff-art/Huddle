@@ -325,6 +325,22 @@ export function quizGame<O extends QuizOptions>(def: {
       }
     },
 
+    /* Off the board; a question that was only waiting on their answer closes now. Nobody left ends it. */
+    leave(prev, playerId, ctx) {
+      if (!prev.players.some((p) => p.id === playerId) || prev.phase === 'over') return null
+      const state: Quiz = structuredClone(prev)
+      state.players = state.players.filter((p) => p.id !== playerId)
+      delete state.picks[playerId]
+      if (state.players.length === 0) {
+        ctx.clearSchedule()
+        state.phase = 'over'
+        state.deadline = null
+        return state
+      }
+      if (state.phase === 'question' && everyoneIn(state, ctx.now())) reveal(state, ctx)
+      return state
+    },
+
     join(state, player) {
       if (!state.lateJoin || state.players.some((p) => p.id === player.id) || state.players.length >= 12) return null
       return {

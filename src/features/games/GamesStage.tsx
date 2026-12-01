@@ -232,9 +232,10 @@ export function GamesStage({
         {screen === 'mafia' &&
           (party.party?.game === 'mafia' ? (
             <MafiaTable
+              key={(party.party.view as MafiaView).game}
               party={party.party as PartyState<MafiaView>}
               selfId={selfId}
-              act={(action, payload) => void party.act(action, payload)}
+              act={(action, payload) => party.act(action, payload, 5000)}
               call={call}
               people={members}
               onLeave={() => {
@@ -309,7 +310,6 @@ export function GamesStage({
             <DrawSetup people={members.length} error={party.error} onStart={(options) => party.start('draw', options)} />
           ))}
 
-        {screen === 'knowme' &&
         {screen === 'wordle' &&
           (party.party?.game === 'wordle' ? (
             <WordleTable
@@ -333,6 +333,7 @@ export function GamesStage({
             <WordleSetup error={party.error} onStart={(options) => void party.start('wordle', options)} />
           ))}
 
+        {screen === 'knowme' &&
           (party.party?.game === 'knowme' ? (
             <KnowMeTable
               party={party.party as PartyState<KnowMeView>}

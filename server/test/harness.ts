@@ -47,6 +47,8 @@ export async function startServer(): Promise<Harness> {
     /* Tests never reach a model. Study features that need one report
        themselves unavailable instead of spending money. */
     AZURE_OPENAI_API_KEY: '',
+    AZURE_SPEECH_KEY: '',
+    ELEVENLABS_API_KEY: '',
     AZURE_OPENAI_ENDPOINT: '',
     AZURE_EMBEDDING_ENDPOINT: '',
     AZURE_EMBEDDING_API_KEY: '',

@@ -21,6 +21,7 @@ export function RoleCard({
   hold = false,
   shown: forced,
   onSeen,
+  disabled = false,
   className,
 }: {
   role: Role
@@ -28,7 +29,8 @@ export function RoleCard({
   line: string
   hold?: boolean
   shown?: boolean
-  onSeen?: () => void
+  onSeen?: () => Promise<{ ok?: boolean; error?: string }>
+  disabled?: boolean
   className?: string
 }) {
   const [turned, setTurned] = useState(false)
@@ -36,24 +38,31 @@ export function RoleCard({
   const arc = useArc()
   const red = isFamily(role)
   const reported = useRef(false)
+  const pending = useRef(false)
   const reveal = (on: boolean) => {
     setTurned(on)
-    if (on && !reported.current) {
-      reported.current = true
-      onSeen?.()
+    if (on && onSeen && !reported.current && !pending.current) {
+      pending.current = true
+      void onSeen().then((reply) => { reported.current = !!reply.ok }).finally(() => { pending.current = false })
     }
   }
   return (
     <button
       type="button"
+      disabled={disabled}
       aria-label={shown ? `Your role: ${title}` : hold ? 'Hold to see your role' : 'Turn over your card'}
       onClick={hold ? undefined : () => reveal(!turned)}
       onPointerDown={hold ? () => reveal(true) : undefined}
       onPointerUp={hold ? () => setTurned(false) : undefined}
       onPointerLeave={hold ? () => setTurned(false) : undefined}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') reveal(!turned)
-      }}
+      onPointerCancel={hold ? () => setTurned(false) : undefined}
+      onBlur={hold ? () => setTurned(false) : undefined}
+      onKeyDown={hold ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reveal(true) }
+      } : undefined}
+      onKeyUp={hold ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTurned(false) }
+      } : undefined}
       className={cn(
         /* As wide as fits — and never taller than the screen has room for, sideways on a phone included. */
         '@container relative aspect-[5/7] w-[clamp(6rem,calc((100dvh-15rem)*0.7),14rem)] select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--noir-brass)] sm:w-[clamp(6rem,calc((100dvh-15rem)*0.7),16rem)]',

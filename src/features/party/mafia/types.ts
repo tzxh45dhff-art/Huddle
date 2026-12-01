@@ -20,6 +20,7 @@ export type MafiaOptions = {
   bots?: number
   /** Open with the story before the cards. */
   story?: boolean
+  openingDiscussion?: boolean
   /** The story: chosen by the host, or a surprise the room hasn't played lately. */
   arc?: ArcChoice
   /** Roll 1 or 2 Doctors and Inspectors by table size, where the host didn't set a count. */
@@ -80,6 +81,7 @@ export type MafiaView = {
     line: string
     seen: boolean
     pick: string | null
+    hunch?: { round: number; target: string } | null
     lastProtected: string | null
     selfSaveUsed: boolean
     files: { round: number; target: string; family: boolean }[]

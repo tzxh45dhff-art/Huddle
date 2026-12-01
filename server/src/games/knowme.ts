@@ -133,7 +133,8 @@ export const knowMe: GameDef<KnowMe, Options> = {
           state.deadline = null
           return state
         }
-        state.subject = state.turn % state.players.length
+        /* Round the table from whoever was last in the hot seat — nobody is skipped if someone left. */
+        state.subject = (state.subject + 1) % state.players.length
         ask(state, ctx)
         return state
       }
@@ -173,6 +174,45 @@ export const knowMe: GameDef<KnowMe, Options> = {
   join(state, player) {
     if (state.players.some((p) => p.id === player.id) || state.players.length >= 10) return null
     return { ...state, players: [...state.players, player], scores: { ...state.scores, [player.id]: 0 } }
+  },
+
+  /*
+   * Out of the rotation. Their remaining turns in the hot seat go with them;
+   * if they were in it, the question is dropped and the next person sits down;
+   * if the table was only waiting on their guess, it is revealed now.
+   */
+  leave(prev, playerId, ctx) {
+    const gone = prev.players.findIndex((p) => p.id === playerId)
+    if (gone < 0 || prev.phase === 'over') return null
+    const state: KnowMe = structuredClone(prev)
+    const before = state.players.length
+    let theirsLeft = 0
+    for (let k = 1; k < state.turns - state.turn; k++) if ((state.subject + k) % before === gone) theirsLeft += 1
+    state.players.splice(gone, 1)
+    delete state.guesses[playerId]
+    state.turns = Math.max(state.turn + 1, state.turns - theirsLeft)
+    if (state.players.length < 2) {
+      ctx.clearSchedule()
+      state.phase = 'over'
+      state.deadline = null
+      return state
+    }
+    if (gone === state.subject) {
+      state.turn += 1
+      if (state.turn >= state.turns) {
+        ctx.clearSchedule()
+        state.phase = 'over'
+        state.deadline = null
+        return state
+      }
+      /* Whoever sat after them takes the seat. */
+      state.subject = gone % state.players.length
+      ask(state, ctx)
+      return state
+    }
+    if (gone < state.subject) state.subject -= 1
+    if (state.phase === 'answer' && state.truth !== null && state.players.every((p, i) => i === state.subject || p.id in state.guesses)) reveal(state, ctx)
+    return state
   },
 
   used: (state) => state.asked,

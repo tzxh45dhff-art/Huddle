@@ -214,6 +214,22 @@ export const wordle: GameDef<Wordle, Options> = {
     }
   },
 
+  /* Their board goes with them; if everyone left was only waiting on them, the word comes out now. */
+  leave(prev, playerId, ctx) {
+    if (!prev.players.some((p) => p.id === playerId) || prev.phase === 'over') return null
+    const state: Wordle = structuredClone(prev)
+    state.players = state.players.filter((p) => p.id !== playerId)
+    delete state.boards[playerId]
+    if (state.players.length === 0) {
+      ctx.clearSchedule()
+      state.phase = 'over'
+      state.deadline = null
+      return state
+    }
+    if (state.phase === 'play' && state.players.every((p) => finished(state.boards[p.id] ?? emptyBoard()))) reveal(state, ctx)
+    return state
+  },
+
   used: (state) => state.played,
 
   over(state) {

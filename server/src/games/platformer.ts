@@ -176,6 +176,16 @@ export const platformer: GameDef<Adventure, { character?: number }> = {
     return schedule(s, ctx);
   },
   view: (s) => s,
+  // A racer who left drops off the course; with nobody left, the adventure ends.
+  leave(s, id, ctx) {
+    if (s.phase === "over" || !s.players.some((p) => p.id === id)) return null;
+    const players = s.players.filter((p) => p.id !== id);
+    if (!players.length) {
+      ctx.clearSchedule();
+      return { ...s, players, phase: "over", outcome: "ended" };
+    }
+    return { ...s, players, ready: s.ready.filter((r) => r !== id) };
+  },
   join(s, p, ctx) {
     if (
       s.phase === "over" ||

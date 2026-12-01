@@ -65,6 +65,12 @@ export function useParty<V = unknown>(roomId: string) {
         setError(null)
         /* Generous: building a fresh song mix can take a while the first
            time. But a server restart mid-call must not leave a spinner forever. */
+        if (!getSocket().connected) {
+          const result = { error: 'You’re reconnecting. Your move has not been sent yet.' }
+          setError(result.error)
+          resolve(result)
+          return
+        }
         getSocket()
           .timeout(timeoutMs)
           .emit(event, { roomId, ...payload }, (err: Error | null, reply: Reply) => {
@@ -78,8 +84,8 @@ export function useParty<V = unknown>(roomId: string) {
 
   const start = useCallback((game: string, options: unknown) => call('party:start', { game, options }), [call])
   const act = useCallback(
-    (action: string, payload: Record<string, unknown> = {}, timeoutMs = 90_000) => call('party:act', { action, payload }, timeoutMs),
-    [call],
+    (action: string, payload: Record<string, unknown> = {}, timeoutMs = 90_000) => call('party:act', { action, payload, session: party?.session }, timeoutMs),
+    [call, party?.session],
   )
   const dismiss = useCallback(() => call('party:dismiss', {}), [call])
   const join = useCallback(() => call('party:join', {}), [call])

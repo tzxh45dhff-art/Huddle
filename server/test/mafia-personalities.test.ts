@@ -15,7 +15,7 @@ function table(bots = 4, random = (_max: number) => 0, fixedRoles = true) {
   let now = 0
   let timers: { at: number; action: string; payload: Record<string, unknown> }[] = []
   const ctx: Ctx = { now: () => now, random, schedule: (ms, action, payload = {}) => { timers.push({ at: now + ms, action, payload }) }, clearSchedule: () => { timers = [] } }
-  const options = mafia.options({ bots, arc: 'bombay', story: false, daySeconds: 120, nightSeconds: 30, voteSeconds: 30 })
+  const options = mafia.options({ bots, arc: 'bombay', story: false, openingDiscussion: false, daySeconds: 120, nightSeconds: 30, voteSeconds: 30 })
   assert.ok(!('error' in options))
   let state = mafia.start([{ id: 'human-account-17', name: 'Alex' }], options, ctx)
   const roles: Role[] = ['villager', 'mafia', 'doctor', 'detective', 'villager']

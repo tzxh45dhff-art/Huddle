@@ -293,7 +293,7 @@ export function RoleBrief({ role, title, friends, ready, waiting, onReady }: { r
         </div>
       </dl>
       <div className="mt-3 flex items-center justify-end gap-3">
-        {ready && <span className="font-type text-[0.8rem] text-[var(--noir-ink-6)]">{waiting ? 'Waiting for the others to read their cards…' : 'Night is falling…'}</span>}
+        {ready && <span className="font-type text-[0.8rem] text-[var(--noir-ink-6)]">{waiting ? 'Waiting for the others to read their cards…' : 'The table is ready…'}</span>}
         {!ready && (
           <motion.button
             type="button"

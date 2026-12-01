@@ -26,7 +26,7 @@ const people = (n: number): Player[] => names.slice(0, n).map((name) => ({ id: n
 
 const options = (over: Partial<Options> = {}) => {
   /* Most tests start at the cards; the opening story has its own tests. */
-  const o = mafia.options({ nightSeconds: 45, daySeconds: 120, voteSeconds: 30, story: false, ...over })
+  const o = mafia.options({ nightSeconds: 45, daySeconds: 120, voteSeconds: 30, story: false, openingDiscussion: false, ...over })
   if ('error' in o) throw new Error(o.error)
   return o
 }
@@ -116,8 +116,8 @@ describe('mafia — the opening story', () => {
     return mafia.start(people(n), options({ story: true, ...over }), ctx())
   }
 
-  it('a first game opens with the story; a rematch goes straight to the cards', () => {
-    assert.equal(mafia.options({}).hasOwnProperty('story') && (mafia.options({}) as Options).story, true, 'on by default')
+  it('the story is optional; a rematch goes straight to the cards', () => {
+    assert.equal(mafia.options({}).hasOwnProperty('story') && (mafia.options({}) as Options).story, false, 'quick start by default')
     assert.equal((mafia.options({ rematch: true }) as Options).story, false)
     assert.equal(fresh(5).phase, 'prologue')
     assert.equal(fresh(5, { story: false }).phase, 'deal')
