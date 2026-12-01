@@ -2,68 +2,69 @@ import { useEffect, useRef, useState } from 'react'
 
 import { apiUrl } from '@/lib/config'
 
-/**
- * Reads the story aloud — once per line, on the devices that should.
- *
- * The voice is the server's (cached per line). Without it the line is
- * subtitles only. The narrator never talks over a moment the line doesn't
- * belong to: muting, a new line, or the phase moving on stops it at once.
- */
+/** One voice for the current line. A blocked autoplay retries on the next gesture. */
 export function useNarrator(
   narration: { id: string; text: string; audio: string | null; ready: boolean } | null,
-  { enabled, volume }: { enabled: boolean; volume: number },
+  { enabled, volume, paused = false }: { enabled: boolean; volume: number; paused?: boolean },
 ) {
   const audio = useRef<HTMLAudioElement | null>(null)
-  const playing = useRef<string | null>(null)
   const played = useRef(new Set<string>())
+  const resume = useRef<(() => void) | null>(null)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
+  const volumeRef = useRef(volume)
+  volumeRef.current = volume
   const [speaking, setSpeaking] = useState(false)
-
   const id = narration?.id ?? null
   const source = narration?.ready ? narration.audio : null
 
-  /* The line this device should be saying right now — or nothing. */
   useEffect(() => {
-    const stop = () => {
-      audio.current?.pause()
-      audio.current = null
-      playing.current = null
-      setSpeaking(false)
-    }
-    if (!enabled || !id) return stop()
-    if (playing.current === id) return
-    /* A line that belongs to a moment already gone is not reread. */
-    if (playing.current) stop()
-    if (!source || played.current.has(id)) return
-    played.current.add(id)
-    playing.current = id
+    setSpeaking(false)
+    if (!enabled || !id || !source || played.current.has(id)) return
     const element = new Audio(apiUrl(source))
-    element.volume = volume
+    element.volume = volumeRef.current
     audio.current = element
-    element.onplay = () => setSpeaking(true)
-    element.onended = () => {
-      if (audio.current === element) setSpeaking(false)
+    let disposed = false
+    const clearRetry = () => {
+      window.removeEventListener('pointerdown', play)
+      window.removeEventListener('keydown', play)
     }
-    element.onerror = () => setSpeaking(false)
-    void element.play().catch(() => setSpeaking(false))
-    /*
-     * No server voice: the story stays on screen as subtitles. The browser's
-     * own voices were tried and sound robotic — worse than none for a narrator
-     * who is meant to carry the mood.
-     */
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    function play() {
+      if (disposed || pausedRef.current) return
+      clearRetry()
+      void element.play().catch(() => {
+        if (disposed) return
+        setSpeaking(false)
+        // Only the current line retries; moving on removes these listeners.
+        window.addEventListener('pointerdown', play, { once: true })
+        window.addEventListener('keydown', play, { once: true })
+      })
+    }
+    resume.current = play
+    element.onplay = () => {
+      if (disposed) return
+      played.current.add(id)
+      setSpeaking(true)
+    }
+    element.onended = () => { if (!disposed) setSpeaking(false) }
+    element.onerror = () => { if (!disposed) { played.current.delete(id); setSpeaking(false) } }
+    return () => {
+      disposed = true
+      clearRetry()
+      element.pause()
+      element.onplay = element.onended = element.onerror = null
+      if (audio.current === element) { audio.current = null; resume.current = null }
+    }
   }, [id, source, enabled])
 
   useEffect(() => {
     if (audio.current) audio.current.volume = volume
   }, [volume])
 
-  /* Stop talking when the game closes. */
-  useEffect(
-    () => () => {
-      audio.current?.pause()
-    },
-    [],
-  )
+  useEffect(() => {
+    if (paused) { audio.current?.pause(); setSpeaking(false) }
+    else resume.current?.()
+  }, [paused, id, source, enabled])
 
   return { speaking }
 }

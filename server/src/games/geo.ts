@@ -345,6 +345,34 @@ export const geoGame: GameDef<GeoState, GeoOptions> = {
       scene: { pano: location.pano, heading: location.heading, pitch: 0, zoom: 1 },
     }
   },
+  /*
+   * Off the map. A duel can't go on with one person, so it ends; otherwise
+   * the host passes on if it was them, and a round that was only waiting on
+   * their view or their pin moves along.
+   */
+  leave(s, playerId, ctx) {
+    if (s.phase === 'over' || !s.players.some((x) => x.id === playerId)) return null
+    const players = s.players.filter((x) => x.id !== playerId)
+    if (!players.length || s.options.mode === 'duel') {
+      ctx.clearSchedule()
+      /* Walking out of a duel concedes it. */
+      const health = s.options.mode === 'duel' ? { ...s.health, [playerId]: 0 } : s.health
+      return { ...s, players: s.options.mode === 'duel' ? s.players : players, health, phase: 'over', deadline: null, endedEarly: true }
+    }
+    const without = (ids: string[]) => ids.filter((id) => id !== playerId)
+    const next: GeoState = {
+      ...s,
+      players,
+      host: s.host === playerId ? players[0]!.id : s.host,
+      ready: without(s.ready),
+      eligible: without(s.eligible),
+      nextReady: without(s.nextReady),
+    }
+    if (next.phase === 'loading' && next.players.every((x) => next.ready.includes(x.id))) return countdown(next, ctx)
+    if (next.phase === 'playing' && next.eligible.every((id) => !!next.locked[id])) return reveal(next, ctx)
+    if (next.phase === 'reveal' && next.players.every((x) => next.nextReady.includes(x.id))) return advance(next, ctx)
+    return next
+  },
   join(s, player) {
     if (
       s.phase === 'over' ||

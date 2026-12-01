@@ -110,7 +110,12 @@ export function useMeshCall(roomId: string | null) {
   const [status, setStatus] = useState<CallStatus>('idle')
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [peers, setPeers] = useState<Record<string, RemotePeer>>({})
-  const [muted, setMuted] = useState(false)
+  const [userMuted, setMuted] = useState(false)
+  const [gameMuted, setGameMutedState] = useState(false)
+  const gameMuteRef = useRef(false)
+  const userMuteRef = useRef(false)
+  userMuteRef.current = userMuted
+  const muted = userMuted || gameMuted
   const [cameraOff, setCameraOff] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** People on the call you have not joined, for the panel's badge. */
@@ -361,12 +366,14 @@ export function useMeshCall(roomId: string | null) {
        */
       ice.current = (await loadIce()).iceServers
 
+      media.getAudioTracks().forEach((track) => { track.enabled = !(gameMuteRef.current || userMuteRef.current) })
       stream.current = media
       active.current = true
       setInvite(null)
       setLocalStream(media)
       setStatus('live')
       getSocket().emit('call:join', { roomId })
+      getSocket().emit('call:state', { roomId, muted: gameMuteRef.current || userMuteRef.current, cameraOff: media.getVideoTracks().length === 0 })
     },
     [roomId],
   )
@@ -510,13 +517,27 @@ export function useMeshCall(roomId: string | null) {
   /* Tracks are disabled rather than removed: renegotiating the connection every
      time somebody taps mute would be slow and drop audio for a beat. */
   const toggleMute = useCallback(() => {
-    const next = !muted
+    if (gameMuteRef.current) return
+    const next = !userMuteRef.current
+    userMuteRef.current = next
     stream.current?.getAudioTracks().forEach((track) => {
       track.enabled = !next
     })
     setMuted(next)
     publishState(next, cameraOff)
-  }, [muted, cameraOff, publishState])
+  }, [cameraOff, publishState])
+
+  // A game restriction is separate from the person's own mute preference.
+  // Releasing it (including unmount) cannot unmute someone who muted themselves.
+  const cameraRef = useRef(cameraOff)
+  cameraRef.current = cameraOff
+  const setGameMuted = useCallback((locked: boolean) => {
+    gameMuteRef.current = locked
+    setGameMutedState(locked)
+    const next = locked || userMuteRef.current
+    stream.current?.getAudioTracks().forEach((track) => { track.enabled = !next })
+    publishState(next, cameraRef.current)
+  }, [publishState])
 
   const toggleCamera = useCallback(() => {
     const next = !cameraOff
@@ -590,12 +611,15 @@ export function useMeshCall(roomId: string | null) {
     invite,
     dismissInvite: () => setInvite(null),
     muted,
+    /** Muted by a game (Mafia at night), not by the person — they can't unmute until it lifts. */
+    gameMuted,
     cameraOff,
     hasCamera,
     micLevel,
     join,
     leave,
     toggleMute,
+    setGameMuted,
     toggleCamera,
   }
 }

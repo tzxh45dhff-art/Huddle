@@ -22,6 +22,8 @@ import { useNoirSound } from './useNoirSound'
 import './noir.css'
 
 type Call = ReturnType<typeof useMeshCall>
+type Move = (action: string, payload?: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string }>
+
 type Person = { id: string; name: string; character?: Character }
 
 const PHASE_TITLE: Record<MafiaView['phase'], string> = {
@@ -40,11 +42,11 @@ const PHASE_TITLE: Record<MafiaView['phase'], string> = {
 
 /** What each role is asked to do at night. Everyone has something, so nobody gives themselves away. */
 const NIGHT_ASK: Record<string, { title: string; hint: string; verb: string; doing: string }> = {
-  mafia: { title: 'Who does the Family kill tonight?', hint: 'Agree on one name with the rest of the Family — if you split, a coin decides. Whoever you choose dies at dawn, unless the Doctor saves them.', verb: 'Mark', doing: 'Marking' },
+  mafia: { title: 'Who does the Family kill tonight?', hint: 'Agree on one name. Most picks wins; a tie is random. The Godfather’s pick takes priority. Whoever you choose dies at dawn, unless the Doctor saves them.', verb: 'Mark', doing: 'Marking' },
   godfather: { title: 'Name tonight’s target', hint: 'You run the Family: your choice is the kill. They die at dawn, unless the Doctor saves them.', verb: 'Mark', doing: 'Marking' },
   doctor: { title: 'Who do you keep alive tonight?', hint: 'If the Family come for this person, they survive. Not the same patient two nights running; yourself, only once.', verb: 'Protect', doing: 'Protecting' },
   detective: { title: 'Whose file do you open?', hint: 'By morning you’ll know — privately — whether they work for the Family.', verb: 'Investigate', doing: 'Investigating' },
-  villager: { title: 'Who do you suspect?', hint: 'You can’t act at night — just mark a private hunch. It can’t hurt anyone; it goes in the case file you’ll see at the end.', verb: 'Suspect', doing: 'Suspecting' },
+  villager: { title: 'Who do you suspect?', hint: 'You can’t act at night — just mark a private hunch. Keep it private, then compare their story tomorrow. It also goes in the final case file.', verb: 'Suspect', doing: 'Suspecting' },
   jester: { title: 'Who do you suspect?', hint: 'A private hunch, like a citizen. Tomorrow, act just suspicious enough to get yourself hanged.', verb: 'Suspect', doing: 'Suspecting' },
 }
 
@@ -94,7 +96,7 @@ export function MafiaTable({
 }: {
   party: PartyState<MafiaView>
   selfId: string | undefined
-  act: (action: string, payload?: Record<string, unknown>) => void
+  act: Move
   call: Call | null
   people: Person[]
   onLeave: () => void
@@ -136,7 +138,7 @@ export function MafiaTable({
   const view = useMemo(() => (square ? publicOnly(full) : full), [square, full])
   const me = view.me
   const phase = view.phase
-  const isHost = selfId === view.host
+  const isHost = selfId === view.host || (!!full.me && !people.some((p) => p.id === view.host))
   const presence = full.players.find((p) => p.id === selfId)?.presence ?? 'online'
   const layout: 'seats' | 'pocket' | 'square' = square ? 'square' : presence === 'table' ? 'pocket' : 'seats'
   const mood: 'night' | 'day' = phase === 'night' || phase === 'deal' || phase === 'prologue' ? 'night' : 'day'
@@ -155,11 +157,11 @@ export function MafiaTable({
   }, [party, view.deadline, view.paused])
   const total = useMemo(() => {
     if (phase === 'night') return view.options.nightSeconds * 1000 + 5000
-    if (phase === 'day') return view.options.daySeconds * 1000
+    if (phase === 'day') return view.round === 0 ? 45_000 : view.options.daySeconds * 1000
     if (phase === 'vote' || phase === 'judgement') return view.options.voteSeconds * 1000
     if (phase === 'defence') return DEFENCE_MS
     return 0
-  }, [phase, view.options])
+  }, [phase, view.round, view.options])
   /* The reading phases have no fixed length: their clock empties from whatever time they began with. */
   const [began, setBegan] = useState({ key: '', ms: 0 })
   const phaseKey = `${view.game}-${phase}-${view.round}-${view.story?.at ?? ''}`
@@ -177,7 +179,7 @@ export function MafiaTable({
    */
   const narrates = soundOn && (layout !== 'pocket' || isHost)
   const { sting } = useNoirSound(phase === 'over' ? 'quiet' : mood === 'night' ? 'night' : 'day', narrates)
-  useNarrator(view.narration, { enabled: narrates, volume: 1 })
+  useNarrator(view.narration, { enabled: narrates, volume: 1, paused: view.paused !== null })
   const lastPhase = useRef(phase)
   const [guided, setGuided] = useState<Set<string>>(() => new Set())
   useEffect(() => {
@@ -197,20 +199,15 @@ export function MafiaTable({
    * nightfall and comes back at dawn, so nobody hears the Family plotting.
    * The dead are muted for good — ghosts keep quiet.
    */
-  const mutedByGame = useRef(false)
   const onCall = call?.status === 'live'
   const myself = full.me
+  const lockMic = phase !== 'over' && presence === 'online' && !!myself &&
+    (phase === 'night' || !myself.alive || (phase === 'defence' && view.accused !== myself.id))
+  const setGameMuted = call?.setGameMuted
   useEffect(() => {
-    if (!call || call.status !== 'live' || !myself || presence !== 'online') return
-    const shouldMute = (phase === 'night' && myself.alive) || !myself.alive
-    if (shouldMute && !call.muted) {
-      call.toggleMute()
-      mutedByGame.current = true
-    } else if (!shouldMute && mutedByGame.current && call.muted && myself.alive) {
-      call.toggleMute()
-      mutedByGame.current = false
-    }
-  }, [phase, myself?.alive, call?.status, presence]) // eslint-disable-line react-hooks/exhaustive-deps
+    setGameMuted?.(lockMic)
+    return () => setGameMuted?.(false)
+  }, [setGameMuted, lockMic])
 
   /* Who is on the call, by player. */
   const media = (id: string) => {
@@ -223,12 +220,14 @@ export function MafiaTable({
   /* Sheets and notes. */
   const [sheet, setSheet] = useState<'dossier' | 'notebook' | 'howto' | null>(null)
   const [menu, setMenu] = useState(false)
+  const [tableDraft, setTableDraft] = useState('')
+  const [whisperDraft, setWhisperDraft] = useState('')
   const { notes, cycle } = useNotes(view.game)
   const closeSheet = useCallback(() => setSheet(null), [])
 
   /* ── what can be chosen right now ───────────────────────────────────── */
 
-  const acting = !!me && me.alive
+  const acting = !!me && me.alive && view.paused === null
   const nightTargets: SeatView[] =
     acting && phase === 'night'
       ? view.players.filter((p) => {
@@ -259,7 +258,7 @@ export function MafiaTable({
   const [hearOn, toggleHear] = useStored('huddle.mafiaHear', false)
   const mutedNow = presence === 'online' && call?.status === 'live' && call.muted
   const hearing = useHearing(
-    hearOn && hasBots && talking && !!me?.alive && !mutedNow && layout !== 'square',
+    hearOn && hasBots && talking && !!me?.alive && view.paused === null && (phase !== 'defence' || iAmAccused) && !mutedNow && layout !== 'square',
     useCallback((text: string) => act('say', { text, heard: true }), [act]),
   )
 
@@ -432,10 +431,10 @@ export function MafiaTable({
 
   /* ── the decision bar: your current choice, always in view ──────────── */
 
-  const neededReady = Math.floor(alive.length / 2) + 1
+  const neededReady = Math.floor(alive.filter((p) => p.bot || people.some((person) => person.id === p.id)).length / 2) + 1
   const soloWithAIs = alive.filter((p) => !p.bot).length === 1 && alive.some((p) => p.bot)
   const decision = (() => {
-    if (!me || phase === 'over' || phase === 'deal' || phase === 'hush') return null
+    if (!me || view.paused !== null || phase === 'over' || phase === 'deal' || phase === 'hush') return null
     if (phase === 'dawn' || phase === 'verdict') {
       const done = view.next.includes(me.id)
       const coming = phase === 'dawn' ? 'the day' : 'nightfall'
@@ -462,6 +461,11 @@ export function MafiaTable({
     }
     if (phase === 'day') {
       const ready = view.ready.includes(me.id)
+      if (view.round === 0) return {
+        line: ready ? 'Ready for nightfall' : 'Trade your first alibis',
+        hint: 'Everyone gets a voice before the first night. No elimination yet.',
+        action: <BarButton on={ready} onClick={() => act('ready')}>{ready ? 'Not yet' : 'Ready for night'}</BarButton>,
+      }
       return {
         line: ready ? 'Ready to vote' : 'Talk it out',
         hint: soloWithAIs
@@ -555,6 +559,7 @@ export function MafiaTable({
                   line={me.line}
                   hold={presence === 'table'}
                   onSeen={() => act('seen')}
+                  disabled={view.paused !== null}
                   /* Once it's read, the card makes room for what it means. */
                   className={me.seen && presence !== 'table' ? 'w-[clamp(6rem,calc((100dvh-15rem)*0.4),10rem)] lg:w-[clamp(6rem,calc((100dvh-15rem)*0.7),16rem)]' : undefined}
                 />
@@ -673,6 +678,8 @@ export function MafiaTable({
   const haunting = !!me && !me.alive && phase !== 'over'
   const chat = (whispering || haunting) && (
     <Whispers
+      draft={whisperDraft}
+      setDraft={setWhisperDraft}
       title={whispering ? 'The Family · only you can read this' : 'The afterlife · only the dead can read this'}
       lines={(whispering ? view.whispers : view.ghosts).map((w) => ({ ...w, who: firstName(seatById(w.by)) }))}
       onSend={(text) => act(whispering ? 'whisper' : 'ghost', { text })}
@@ -687,11 +694,15 @@ export function MafiaTable({
     </div>
   )
 
-  const talkFeed = hasBots && talking && layout !== 'square' && (
+  const talkFeed = talking && layout !== 'square' && (
     <TableTalk
+      draft={tableDraft}
+      setDraft={setTableDraft}
       lines={view.talk.map((t) => ({ ...t, who: firstName(seatById(t.by)), bot: !!seatById(t.by)?.bot }))}
       thinking={view.thinking.filter((id) => seatById(id)?.alive).map((id) => firstName(seatById(id)))}
-      canSpeak={!!me?.alive}
+      canSpeak={!!me?.alive && view.paused === null && (phase !== 'defence' || iAmAccused)}
+      withAIs={hasBots}
+      prompt={phase === 'day' && view.round === 0 ? 'Introduce yourself. Ask someone where they were tonight — and remember their answer.' : phase === 'defence' ? 'The accused has the floor. Everyone else listens until judgement.' : 'Ask for an alibi. Compare claims with the notebook before voting.'}
       onSay={(text) => act('say', { text })}
       hear={{ on: hearOn, toggle: toggleHear, listening: hearing.listening, denied: hearing.denied, muted: !!mutedNow }}
     />
@@ -721,9 +732,10 @@ export function MafiaTable({
               {phase === 'over' || view.round === 0 ? arc.label : `${mood === 'night' ? 'Night' : 'Day'} ${view.round}`}
               {layout === 'square' && (full.me ? ' · town square' : ' · watching')}
               {me && !me.alive && phase !== 'over' && ' · you are a ghost'}
+              {onCall && lockMic && (phase === 'night' ? ' · mics off till dawn' : !myself?.alive ? ' · ghosts keep quiet' : ' · mic off for the defence')}
             </p>
             <h2 className="font-deco truncate text-[1.15rem] leading-tight text-[var(--noir-paper)] min-[400px]:text-[1.3rem] sm:text-[1.9rem] [@media(max-height:520px)]:text-[1.2rem]">
-              {phase === 'hush' ? (view.after === 'dawn' ? 'Morning' : 'The count') : PHASE_TITLE[phase]}
+              {phase === 'day' && view.round === 0 ? 'First alibis' : phase === 'hush' ? (view.after === 'dawn' ? 'Morning' : 'The count') : PHASE_TITLE[phase]}
             </h2>
           </div>
           {clockTotal > 0 && left > 0 && phase !== 'prologue' && <Clock left={left} total={clockTotal} paused={view.paused !== null} onTick={total > 0 ? tick : undefined} />}
@@ -816,7 +828,8 @@ export function MafiaTable({
 
         {view.paused !== null && (
           <div className="font-type relative z-10 mx-auto mb-2 rounded-sm bg-black/70 px-4 py-1.5 text-center text-[0.86rem] text-[var(--noir-brass)]">
-            The host has paused the game. Nothing can be chosen until it resumes.
+            Game paused. Your choices and drafts are safe.
+            {isHost && <button type="button" className="ml-3 min-h-10 underline" onClick={() => act('resume')}>Resume game</button>}
           </div>
         )}
 
@@ -825,8 +838,8 @@ export function MafiaTable({
         <div className="relative z-10 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-2 sm:px-6" data-lenis-prevent>
           {/* The first time a part of the round comes up, it explains itself — above everything else. */}
           <AnimatePresence>
-            {guide && (
-              <div className="mx-auto mb-3 w-full max-w-6xl">
+            {guide && !(phase === 'day' && view.round === 0) && (
+              <div className="mx-auto mb-3 hidden w-full max-w-6xl sm:block">
                 <PhaseGuide key={phase} phase={phase} role={me?.role ?? null} accused={iAmAccused} withAIs={hasBots} onClose={() => setGuided((done) => new Set(done).add(phase))} />
               </div>
             )}
@@ -834,6 +847,12 @@ export function MafiaTable({
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 lg:flex-row lg:items-start">
             <div className="flex min-w-0 flex-1 flex-col gap-4">
               {showCentre && centre}
+              {me && !me.seen && (phase === 'night' || phase === 'day') && (
+                <div className="flex items-center justify-center gap-4 rounded-sm border border-[var(--noir-brass)]/40 p-3">
+                  <p className="font-type max-w-44 text-sm text-[var(--noir-paper)]">Your seat is ready. Turn your card before choosing.</p>
+                  <RoleCard role={me.role} title={me.title} line={me.line} hold={presence === 'table'} disabled={view.paused !== null} onSeen={() => act('seen')} className="!w-24" />
+                </div>
+              )}
               {trial && accused && layout !== 'square' && (
                 <p className="font-deco text-center text-[1.2rem] leading-tight text-[var(--noir-paper)] sm:text-[1.6rem]">
                   {phase === 'defence' ? `${firstName(accused)} makes their case` : `Guilty or innocent? ${view.judgement?.done ?? 0} of ${view.judgement?.of ?? 0} have decided`}
@@ -855,9 +874,10 @@ export function MafiaTable({
             </div>
             {aside && layout !== 'square' && (
               /* On a phone your move comes first, and by day the conversation does; the rest waits below the story. */
-              <aside className={cn('flex w-full flex-col gap-3 lg:sticky lg:top-0 lg:order-none lg:w-[22rem] lg:shrink-0', movePanel || (talkFeed && phase === 'day') ? 'order-first' : 'order-last')}>
+              <aside className={cn('flex w-full flex-col gap-3 lg:sticky lg:top-0 lg:order-none lg:w-[22rem] lg:shrink-0', movePanel || talkFeed ? 'order-first' : 'order-last')}>
                 {movePanel}
                 {talkFeed}
+                {phase === 'day' && me?.hunch && <p className="font-type px-1 text-sm text-[var(--noir-paper-dim)]">Your private hunch from night {me.hunch.round}: {seatById(me.hunch.target)?.name}. Compare their story before voting.</p>}
                 {prediction}
                 {chat}
               </aside>
@@ -981,7 +1001,7 @@ function TargetGrid({
 }) {
   if (!targets.length) return <p className="font-type mt-3 text-[0.86rem] text-[var(--noir-ink-5)]">Nobody to choose from.</p>
   return (
-    <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-3 [@media(max-height:520px)]:grid-cols-5 [@media(max-height:520px)]:lg:grid-cols-4">
+    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2 [@media(max-height:520px)]:grid-cols-5 [@media(max-height:520px)]:lg:grid-cols-4">
       {targets.map((t) => {
         const on = chosen === t.id
         return (
@@ -992,14 +1012,14 @@ function TargetGrid({
             onClick={() => onChoose(t.id)}
             aria-pressed={on}
             aria-label={`${verb} ${t.name}`}
-            className={cn('relative flex flex-col overflow-hidden rounded-sm border text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--noir-ink-2)]', on ? (red ? 'border-[var(--noir-blood)] ring-2 ring-[var(--noir-blood)]' : 'border-[var(--noir-ink-2)] ring-2 ring-[var(--noir-ink-2)]') : 'border-[var(--noir-ink-2)]/30')}
+            className={cn('relative flex min-h-14 items-center gap-1 overflow-hidden rounded-sm border text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--noir-ink-2)]', on ? (red ? 'border-[var(--noir-blood)] ring-2 ring-[var(--noir-blood)]' : 'border-[var(--noir-ink-2)] ring-2 ring-[var(--noir-ink-2)]') : 'border-[var(--noir-ink-2)]/30')}
           >
-            <Portrait name={t.name} character={character(t.id)} className="aspect-square w-full [@media(max-height:520px)]:aspect-[4/3]" />
-            <span className="font-type truncate bg-[var(--noir-paper)] px-1.5 py-1.5 text-[0.84rem] text-[var(--noir-ink-1)]">{callName(t.name)}</span>
+            <Portrait name={t.name} character={character(t.id)} className="size-10 shrink-0" />
+            <span className="font-type min-w-0 flex-1 truncate bg-[var(--noir-paper)] px-1 py-1.5 text-[0.84rem] text-[var(--noir-ink-1)]">{callName(t.name)}</span>
             {t.bot && <span className="font-type absolute right-1 top-1 rounded-sm bg-[var(--noir-brass)] px-1 text-[0.62rem] font-bold text-[var(--noir-ink-1)]">AI</span>}
             {note(t.id) && <span className="font-type absolute left-1 top-1 rounded-sm bg-black/75 px-1.5 py-0.5 text-[0.7rem] text-[var(--noir-paper)]">{note(t.id)}</span>}
             {on && (
-              <span className="noir-stamp absolute left-1/2 top-[38%] -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--noir-paper)]/85 px-1.5 text-[0.8rem]" style={{ color: red ? 'var(--noir-blood)' : 'var(--noir-ink-1)' }}>
+              <span className="noir-stamp absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[var(--noir-paper)]/85 px-1.5 text-[0.8rem]" style={{ color: red ? 'var(--noir-blood)' : 'var(--noir-ink-1)' }}>
                 {verb.toUpperCase()}
               </span>
             )}
@@ -1074,19 +1094,27 @@ function TableTalk({
   canSpeak,
   onSay,
   hear,
+  withAIs,
+  prompt,
+  draft,
+  setDraft,
 }: {
   lines: { by: string; who: string; text: string; at: number; kind: 'say' | 'heard' | 'bot'; bot: boolean }[]
   thinking: string[]
   canSpeak: boolean
-  onSay: (text: string) => void
+  onSay: (text: string) => Promise<{ ok?: boolean; error?: string }>
+  withAIs: boolean
+  prompt: string
+  draft: string
+  setDraft: React.Dispatch<React.SetStateAction<string>>
   hear: { on: boolean; toggle: () => void; listening: boolean; denied: boolean; muted: boolean }
 }) {
-  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' })
   }, [lines.length, thinking.length])
-  const status = !hear.on
+  const status = !withAIs ? 'Everyone at the table can read this. No microphone needed.' : !hear.on
     ? 'The AIs read what you type here.'
     : hear.denied
       ? 'Microphone blocked — allow it in the browser to be heard.'
@@ -1099,7 +1127,7 @@ function TableTalk({
     <div className="rounded-sm border border-[var(--noir-brass)]/35 bg-[var(--noir-panel)]/90 px-3 py-3">
       <div className="flex items-center justify-between gap-2">
         <p className="font-type text-[0.74rem] uppercase tracking-[0.2em] text-[var(--noir-brass)]">Table talk</p>
-        {canHear && canSpeak && (
+        {withAIs && canHear && canSpeak && (
           <button
             type="button"
             onClick={hear.toggle}
@@ -1116,7 +1144,7 @@ function TableTalk({
         )}
       </div>
       <div ref={list} className="mt-2 max-h-56 space-y-1.5 overflow-y-auto pr-1" data-lenis-prevent>
-        {lines.length === 0 && thinking.length === 0 && <p className="font-type text-[0.84rem] text-[var(--noir-paper-dim)]/80">Nobody has said anything yet. Say something — the AIs answer when named.</p>}
+        {lines.length === 0 && thinking.length === 0 && <p className="font-type text-[0.84rem] text-[var(--noir-paper-dim)]/80">{prompt}</p>}
         {lines.map((l) => (
           <p key={`${l.by}-${l.at}`} className="font-type text-[0.88rem] leading-snug text-[var(--noir-paper)]">
             <span className={l.bot ? 'text-[var(--noir-brass)]' : 'text-[var(--noir-moon)]'}>{l.who}</span>
@@ -1130,11 +1158,15 @@ function TableTalk({
       {canSpeak && (
         <form
           className="mt-2 flex gap-1.5"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault()
-            if (!draft.trim()) return
-            onSay(draft.trim())
-            setDraft('')
+            if (!draft.trim() || sending) return
+            const sent = draft
+            setSending(true)
+            try {
+              const reply = await onSay(sent.trim())
+              if (reply.ok) setDraft((current) => current === sent ? '' : current)
+            } finally { setSending(false) }
           }}
         >
           <input
@@ -1145,7 +1177,7 @@ function TableTalk({
             aria-label="Say something to the table"
             className="font-type min-h-11 min-w-0 flex-1 rounded-sm border border-[var(--noir-brass)]/30 bg-black/40 px-2.5 text-[0.9rem] text-[var(--noir-paper)] outline-none placeholder:text-[var(--noir-paper-dim)]/50 focus:border-[var(--noir-brass)]"
           />
-          <button type="submit" aria-label="Say it" className="grid size-11 place-items-center rounded-sm bg-[var(--noir-brass)] text-[var(--noir-ink-1)] outline-none focus-visible:ring-2 focus-visible:ring-white">
+          <button type="submit" disabled={sending || !draft.trim()} aria-label="Say it" className="grid size-11 place-items-center rounded-sm bg-[var(--noir-brass)] text-[var(--noir-ink-1)] outline-none focus-visible:ring-2 focus-visible:ring-white">
             <Send className="size-4" />
           </button>
         </form>
@@ -1156,8 +1188,8 @@ function TableTalk({
 }
 
 /** A private channel: the Family's whispers, or the ghosts'. */
-function Whispers({ title, lines, onSend, ghost }: { title: string; lines: { by: string; who: string; text: string; at: number }[]; onSend: (text: string) => void; ghost: boolean }) {
-  const [draft, setDraft] = useState('')
+function Whispers({ title, lines, onSend, ghost, draft, setDraft }: { draft: string; setDraft: React.Dispatch<React.SetStateAction<string>>; title: string; lines: { by: string; who: string; text: string; at: number }[]; onSend: (text: string) => Promise<{ ok?: boolean; error?: string }>; ghost: boolean }) {
+  const [sending, setSending] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
@@ -1175,11 +1207,15 @@ function Whispers({ title, lines, onSend, ghost }: { title: string; lines: { by:
       </div>
       <form
         className="mt-2 flex gap-1.5"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault()
-          if (!draft.trim()) return
-          onSend(draft.trim())
-          setDraft('')
+          if (!draft.trim() || sending) return
+          const sent = draft
+          setSending(true)
+          try {
+            const reply = await onSend(sent.trim())
+            if (reply.ok) setDraft((current) => current === sent ? '' : current)
+          } finally { setSending(false) }
         }}
       >
         <input
@@ -1190,7 +1226,7 @@ function Whispers({ title, lines, onSend, ghost }: { title: string; lines: { by:
           aria-label={ghost ? 'Message the other ghosts' : 'Message the Family'}
           className="font-type min-h-11 min-w-0 flex-1 rounded-sm border border-[var(--noir-brass)]/30 bg-black/40 px-2.5 text-[0.9rem] text-[var(--noir-paper)] outline-none placeholder:text-[var(--noir-paper-dim)]/50 focus:border-[var(--noir-brass)]"
         />
-        <button type="submit" aria-label="Send" className="grid size-11 place-items-center rounded-sm bg-[var(--noir-brass)] text-[var(--noir-ink-1)] outline-none focus-visible:ring-2 focus-visible:ring-white">
+        <button type="submit" disabled={sending || !draft.trim()} aria-label="Send" className="grid size-11 place-items-center rounded-sm bg-[var(--noir-brass)] text-[var(--noir-ink-1)] outline-none focus-visible:ring-2 focus-visible:ring-white">
           <Send className="size-4" />
         </button>
       </form>

@@ -206,7 +206,8 @@ export const drawGame: GameDef<Draw, Options> = {
           state.deadline = null
           return state
         }
-        state.drawer = state.turn % state.players.length
+        /* Round the table from whoever drew last — so if someone left, nobody's turn is skipped. */
+        state.drawer = (state.drawer + 1) % state.players.length
         choose(state, ctx)
         return state
       }
@@ -280,6 +281,43 @@ export const drawGame: GameDef<Draw, Options> = {
       mask: word ? [...word].map((c, i) => (c === ' ' ? ' ' : sees || state.revealed.includes(i) ? c : '_')).join('') : null,
       feed: state.feed.filter((f) => !f.only || f.only === viewer),
     }
+  },
+
+  /*
+   * Their turns at the easel go with them. A drawer who leaves ends their
+   * turn with the word shown; a guesser who leaves may have been the last one
+   * the round was waiting on.
+   */
+  leave(prev, playerId, ctx) {
+    const gone = prev.players.findIndex((p) => p.id === playerId)
+    if (gone < 0 || prev.phase === 'over') return null
+    const state: Draw = structuredClone(prev)
+    const before = state.players.length
+    let theirsLeft = 0
+    for (let k = 1; k < state.turns - state.turn; k++) if ((state.drawer + k) % before === gone) theirsLeft += 1
+    const name = state.players[gone]!.name
+    state.players.splice(gone, 1)
+    state.turns = Math.max(state.turn + 1, state.turns - theirsLeft)
+    say(state, { by: null, kind: 'system', text: `${name} left the game` })
+    if (state.players.length < 2) {
+      ctx.clearSchedule()
+      state.phase = 'over'
+      state.deadline = null
+      return state
+    }
+    if (gone === state.drawer) {
+      /* Point at whoever sat before them, so the next turn goes to whoever sat after. */
+      state.drawer = (gone - 1 + state.players.length) % state.players.length
+      if (state.phase === 'choose' || state.phase === 'draw') {
+        if (state.phase === 'choose') state.word = state.choices[0] ?? null
+        reveal(state, ctx)
+      }
+      return state
+    }
+    if (gone < state.drawer) state.drawer -= 1
+    const guessers = state.players.filter((_, i) => i !== state.drawer)
+    if (state.phase === 'draw' && guessers.every((p) => state.guessed.includes(p.id))) reveal(state, ctx)
+    return state
   },
 
   join(state, player) {

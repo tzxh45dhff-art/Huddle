@@ -176,6 +176,51 @@ function followUp(io: Server, roomId: string, session: Session) {
   }
 }
 
+/**
+ * People who left mid-game.
+ *
+ * Every few seconds, each running game is checked against who is actually in
+ * the room (or has the game open). Someone missing for longer than a dropped
+ * connection takes to come back is taken out of the game, so a turn never
+ * sits waiting on a person who has gone home. Players the game seated itself
+ * (Mafia's AIs) are never in the room and are skipped.
+ */
+const LEAVE_GRACE_MS = RECONNECTING_MS
+const away = new Map<string, Map<string, number>>()
+let sweeping: NodeJS.Timeout | null = null
+
+function sweepLeavers(io: Server, now = Date.now()) {
+  for (const roomId of away.keys()) if (!sessions.has(roomId)) away.delete(roomId)
+  for (const [roomId, session] of sessions) {
+    const state = session.state as { phase?: string; players?: { id: string; bot?: unknown }[] }
+    if (!session.game.leave || state.phase === 'over' || !Array.isArray(state.players)) {
+      away.delete(roomId)
+      continue
+    }
+    const here = new Set([...presenceFor(roomId).map((p) => p.userId), ...[...(watchers.get(roomId)?.values() ?? [])].map((w) => w.userId)])
+    const gone = away.get(roomId) ?? new Map<string, number>()
+    away.set(roomId, gone)
+    for (const player of state.players) {
+      /* Mafia marks its AIs with a persona number (0 included), Trap Dash with true; a person is unmarked or false. */
+      if ((player.bot !== undefined && player.bot !== false) || here.has(player.id)) {
+        gone.delete(player.id)
+        continue
+      }
+      const since = gone.get(player.id) ?? now
+      gone.set(player.id, since)
+      if (now - since < LEAVE_GRACE_MS) continue
+      gone.delete(player.id)
+      const next = session.game.leave(session.state, player.id, session.ctx)
+      if (!next || sessions.get(roomId) !== session) continue
+      session.state = next
+      session.seq += 1
+      publish(io, roomId)
+      void settle(roomId, session)
+      followUp(io, roomId, session)
+    }
+  }
+}
+
 function apply(io: Server, roomId: string, by: Player | null, action: string, payload: Record<string, unknown>) {
   const session = sessions.get(roomId)
   if (!session) return { error: 'No game is running' }
@@ -190,6 +235,9 @@ function apply(io: Server, roomId: string, by: Player | null, action: string, pa
 }
 
 export function attachPartyGateway(io: Server) {
+  if (sweeping) clearInterval(sweeping)
+  sweeping = setInterval(() => sweepLeavers(io), 5_000)
+  sweeping.unref()
   io.on('connection', (socket: Socket) => {
     const state = socketUser(socket)
     if (!state) return
@@ -332,6 +380,7 @@ export function attachPartyGateway(io: Server) {
       if (!(raceInput ? allowRaceInput() : allowAct())) return ack({ error: 'Slow down a moment' })
       const roomId = await may(body.roomId)
       if (!roomId || typeof body.action !== 'string') return ack({ error: 'Not in this room' })
+      if (body.session && sessions.get(roomId)?.id !== body.session) return ack({ error: 'That move belongs to the previous game' })
       const payload = (typeof body.payload === 'object' && body.payload !== null ? body.payload : {}) as Record<string, unknown>
       ack(apply(io, roomId, self, body.action, payload))
     })
@@ -355,7 +404,9 @@ export function attachPartyGateway(io: Server) {
       const roomId = await may((raw as { roomId?: unknown })?.roomId)
       const session = roomId ? sessions.get(roomId) : undefined
       if (!roomId || !session) return ack({ error: 'Nothing to clear' })
+      if ((session.state as { phase?: string }).phase !== 'over') return ack({ error: 'End the game before clearing the table' })
       await settle(roomId, session)
+      if (sessions.get(roomId) !== session) return ack({ error: 'A new game has already started' })
       session.ctx.dispose()
       sessions.delete(roomId)
       publish(io, roomId)

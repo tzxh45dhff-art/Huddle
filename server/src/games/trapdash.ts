@@ -202,6 +202,15 @@ export const trapDash: GameDef<TrapDashState, Record<string, never>> = {
       mine: placements[viewer] ?? null,
     };
   },
+  // A racer who left is driven by the computer for the rest of the match, so the field stays full.
+  leave(s, id) {
+    if (s.phase === "over") return null;
+    const runner = s.players.find((p) => p.id === id && !p.bot);
+    if (!runner) return null;
+    const players = s.players.map((p) => (p.id === id ? { ...p, bot: true } : p));
+    if (!players.some((p) => !p.bot)) return { ...s, players, phase: "over" };
+    return { ...s, players };
+  },
   join: () => null,
   over: (s) =>
     s.phase === "over"

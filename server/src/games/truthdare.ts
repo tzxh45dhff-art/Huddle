@@ -313,6 +313,29 @@ export const truthDare: GameDef<TruthDare, Options> = {
     }
   },
 
+  /* If it was their turn — asking or answering — the bottle passes on; fewer than two left ends it. */
+  leave(prev, playerId) {
+    const gone = idx(prev, playerId)
+    if (gone < 0 || prev.phase === 'over') return null
+    const state: TruthDare = structuredClone(prev)
+    const involved = gone === state.asker || gone === state.answerer
+    state.players.splice(gone, 1)
+    if (state.players.length < 2) {
+      state.phase = 'over'
+      return state
+    }
+    if (state.answerer !== null && state.answerer > gone) state.answerer -= 1
+    if (state.asker > gone) state.asker -= 1
+    if (involved) {
+      /* An asker who left hands the bottle to whoever sat after them; an answerer who left hands it back. */
+      if (gone === prev.asker) state.asker = gone % state.players.length
+      clearTurn(state)
+      state.spin = null
+      state.phase = 'spin'
+    }
+    return state
+  },
+
   join(state, player) {
     if (state.players.some((p) => p.id === player.id) || state.players.length >= 12) return null
     return {

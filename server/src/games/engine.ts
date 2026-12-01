@@ -73,6 +73,14 @@ export interface GameDef<S, O = unknown> {
   /** Somebody walked in mid-game. Return null to keep them watching. */
   /** Somebody arrives mid-game. `ctx` lets a game give them time — a clock to reset, say. */
   join?: (state: S, player: Player, ctx: Ctx) => S | null
+  /**
+   * Somebody has been gone from the room long enough that they are not coming
+   * back — not a refresh or a locked phone, they left. Take them out (or hand
+   * their seat over) and keep the game moving for everyone else: a turn that
+   * was theirs passes on, a round that was only waiting on them closes.
+   * Return null when there is nothing to change.
+   */
+  leave?: (state: S, playerId: string, ctx: Ctx) => S | null
   /** The game is over; what is worth keeping, or null for nothing. */
   over: (state: S) => { summary: Record<string, unknown> } | null
   /** The content this game has shown so far, remembered so the room's next game leads with new things. */
