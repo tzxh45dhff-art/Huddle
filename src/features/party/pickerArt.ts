@@ -3,6 +3,23 @@
  * Static markup; the motion lives in `gamePicker.css` and wakes on hover.
  */
 export const PICKER_ART: Record<string, string> = {
+  wordle: `<svg viewBox="0 0 240 200">
+    <g font-family="Archivo, Inter, sans-serif" font-weight="800" font-size="26" text-anchor="middle">
+      <rect x="22" y="40" width="36" height="36" rx="9" fill="#3a404c"/><text x="40" y="67" fill="#e9e6df">C</text>
+      <rect x="64" y="40" width="36" height="36" rx="9" fill="#f2b53a"/><text x="82" y="67" fill="#231703">R</text>
+      <rect x="106" y="40" width="36" height="36" rx="9" fill="#3a404c"/><text x="124" y="67" fill="#e9e6df">A</text>
+      <rect x="148" y="40" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="166" y="67" fill="#fff">N</text>
+      <rect x="190" y="40" width="36" height="36" rx="9" fill="#3a404c"/><text x="208" y="67" fill="#e9e6df">E</text>
+      <rect x="22" y="84" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="40" y="111" fill="#fff">W</text>
+      <rect x="64" y="84" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="82" y="111" fill="#fff">O</text>
+      <rect x="106" y="84" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="124" y="111" fill="#fff">R</text>
+      <rect x="148" y="84" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="166" y="111" fill="#fff">D</text>
+      <rect x="190" y="84" width="36" height="36" rx="9" fill="#1f9d5c"/><text x="208" y="111" fill="#fff">S</text>
+    </g>
+    <g fill="none" stroke="#3a404c" stroke-width="2.5">
+      <rect x="23" y="129" width="34" height="34" rx="8"/><rect x="65" y="129" width="34" height="34" rx="8"/><rect x="107" y="129" width="34" height="34" rx="8"/><rect x="149" y="129" width="34" height="34" rx="8"/><rect x="191" y="129" width="34" height="34" rx="8"/>
+    </g>
+  </svg>`,
   platformer: `<svg viewBox="0 0 240 200" shape-rendering="crispEdges"><path d="M0 145h240v55H0" fill="#aa704e"/><path d="M0 140h240v12H0" fill="#8bdd5d"/><path d="M25 28h54v22H25zM36 16h30v12H36zM153 35h60v18h-60zM166 25h32v10h-32z" fill="#fff3d7"/><path d="M160 100h48v40h-48zM154 90h60v14h-60z" fill="#4ab269"/><path d="M164 104h7v36h-7z" fill="#b0e582"/><path d="M83 62h32v32H83z" fill="#ffcb61"/><text x="91" y="87" fill="#7d4a38" font-size="25" font-family="monospace" font-weight="bold">?</text><path d="M44 102h27v32H44zM40 94h8v15h-8zM67 94h8v15h-8z" fill="#f4ae61"/><path d="M49 110h4v6h-4zM63 110h4v6h-4zM42 133h12v6H42zM62 133h12v6H62z" fill="#28364b"/><path d="M124 112h8v16h-8z" fill="#ffdd65"/></svg>`,
   fightkaro: `<svg viewBox="0 0 240 200">
     <path d="M127 8 98 91l29-5-21 106 57-125-32 7 31-66z" fill="#ffbd59" opacity=".8"/>
