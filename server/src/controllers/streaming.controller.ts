@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 import { prisma } from '../models/prisma.js'
 import { assertMembership } from '../services/room.service.js'
-import { correctedStreamingThumbnail, streamingCatalog, streamingDetails, streamingIdentity } from '../services/streamingCatalog.service.js'
+import { correctedStreamingThumbnail, streamingCatalog, streamingDetails, streamingDiscover, streamingIdentity } from '../services/streamingCatalog.service.js'
 import { snapshot } from '../services/watch.service.js'
 import { HttpError } from '../utils/HttpError.js'
 
@@ -32,6 +32,11 @@ export async function catalog(req: Request, res: Response) {
   const input = catalogQuery.safeParse(req.query)
   if (!input.success) throw HttpError.badRequest('Choose a shorter search or reopen the Streaming tab.')
   res.json(await streamingCatalog(input.data.q, input.data.cursor))
+}
+
+export async function discover(req: Request, res: Response) {
+  await gate(req)
+  res.json(await streamingDiscover())
 }
 
 export async function details(req: Request, res: Response) {

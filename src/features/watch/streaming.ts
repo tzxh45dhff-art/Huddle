@@ -17,7 +17,9 @@ export type StreamTitle = {
 export type StreamEpisode = { season: string; episode: string; title: string; offers: StreamOffer[] }
 export type CatalogSource = 'live' | 'cached' | 'offline' | 'limited' | 'unconfigured'
 export type CatalogPage = { titles: StreamTitle[]; next: string | null; source: CatalogSource }
-export type StreamDetails = { title: StreamTitle | null; episodes: StreamEpisode[]; source: CatalogSource }
+export type DiscoverShelf = { id: string; label: string; ranked: boolean; titles: StreamTitle[] }
+export type DiscoverPage = { shelves: DiscoverShelf[]; source: CatalogSource }
+export type StreamDetails ={ title: StreamTitle | null; episodes: StreamEpisode[]; source: CatalogSource }
 export type Checkpoint = {
   mediaKey: string
   title: string
@@ -77,6 +79,10 @@ export function catalogPage(roomId: string, input: { q?: string; cursor?: string
   if (input.q) params.set('q', input.q)
   if (input.cursor) params.set('cursor', input.cursor)
   return api.get<CatalogPage>(`${endpoint(roomId)}?${params}`)
+}
+
+export function discoverPage(roomId: string) {
+  return api.get<DiscoverPage>(`${endpoint(roomId)}/discover`)
 }
 
 export function streamingDetails(roomId: string, id: string) {

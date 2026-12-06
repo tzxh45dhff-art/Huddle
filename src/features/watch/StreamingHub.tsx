@@ -7,8 +7,8 @@ import {
 import { StreamingSetup } from './StreamingSetup'
 import { NetMirrorCatalog } from './NetMirrorCatalog'
 import {
-  catalogPage, netMirrorTitleUrl, openStreamingTitle, PROVIDERS, streamingDetails, streamingResume, streamKey,
-  type CatalogPage, type Checkpoint, type StreamDetails, type StreamOffer, type StreamProvider, type StreamTitle,
+  catalogPage, discoverPage, netMirrorTitleUrl, openStreamingTitle, PROVIDERS, streamingDetails, streamingResume, streamKey,
+  type CatalogPage, type Checkpoint, type DiscoverPage, type StreamDetails, type StreamOffer, type StreamProvider, type StreamTitle,
   type ViewingRequest,
 } from './streaming'
 import { formatTime, type WatchItem } from './types'
@@ -30,9 +30,11 @@ function Art({ src, eager = false }: { src: string | null; eager?: boolean }) {
     onError={(event) => { event.currentTarget.hidden = true }} /> : null
 }
 
-function TitleCard({ item, onChoose }: { item: StreamTitle; onChoose: (item: StreamTitle) => void }) {
+function TitleCard({ item, rank, onChoose }: { item: StreamTitle; rank?: number; onChoose: (item: StreamTitle) => void }) {
   return (
-    <button type="button" className="stream-title-card" onClick={() => onChoose(item)} aria-label={`Show details for ${item.title}`}>
+    <button type="button" className={rank ? 'stream-title-card stream-ranked-card' : 'stream-title-card'} onClick={() => onChoose(item)}
+      aria-label={rank ? `Number ${rank}: show details for ${item.title}` : `Show details for ${item.title}`}>
+      {rank && <span className="stream-rank" aria-hidden>{rank}</span>}
       <span className="stream-poster">
         <Film className="stream-poster-icon" aria-hidden />
         <Art src={item.poster} />
@@ -48,8 +50,8 @@ function TitleCard({ item, onChoose }: { item: StreamTitle; onChoose: (item: Str
   )
 }
 
-function Shelf({ label, items, onChoose }: {
-  label: string; items: StreamTitle[]; onChoose: (item: StreamTitle) => void
+function Shelf({ label, items, ranked = false, onChoose }: {
+  label: string; items: StreamTitle[]; ranked?: boolean; onChoose: (item: StreamTitle) => void
 }) {
   const rail = useRef<HTMLDivElement>(null)
   if (!items.length) return null
@@ -66,8 +68,8 @@ function Shelf({ label, items, onChoose }: {
           <button type="button" aria-label={`More ${label.toLowerCase()} titles`} onClick={() => move(1)}><ChevronRight aria-hidden /></button>
         </div>
       </div>
-      <div className="stream-rail" ref={rail} data-lenis-prevent>
-        {items.map(item => <TitleCard key={item.id} item={item} onChoose={onChoose} />)}
+      <div className={ranked ? 'stream-rail stream-ranked-rail' : 'stream-rail'} ref={rail} data-lenis-prevent>
+        {items.map((item, index) => <TitleCard key={item.id} item={item} rank={ranked ? index + 1 : undefined} onChoose={onChoose} />)}
       </div>
     </section>
   )
@@ -105,6 +107,9 @@ export function StreamingHub({ roomId, current, ready, visible }: {
   roomId: string; current: WatchItem | null; ready: boolean; visible: boolean
 }) {
   const [page, setPage] = useState<CatalogPage | null>(null)
+  const [discover, setDiscover] = useState<DiscoverPage | null>(null)
+  const [heroIndex, setHeroIndex] = useState(0)
+  const [heroPaused, setHeroPaused] = useState(false)
   const [browseError, setBrowseError] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [input, setInput] = useState('')
@@ -135,6 +140,8 @@ export function StreamingHub({ roomId, current, ready, visible }: {
     let active = true
     setBrowseError(false)
     catalogPage(roomId).then((next) => { if (active) setPage(next) }).catch(() => { if (active) setBrowseError(true) })
+    // The shelves are extra: without them the page falls back to the plain browse list.
+    discoverPage(roomId).then((next) => { if (active) setDiscover(next) }).catch(() => undefined)
     return () => { active = false }
   }, [roomId, visible, refresh])
 
@@ -231,7 +238,23 @@ export function StreamingHub({ roomId, current, ready, visible }: {
     (filter === 'all' || item.offers.some(offer => offer.provider === filter))
   const browse = (page?.titles ?? []).filter(matchesFilters)
   const visibleResults = (results?.titles ?? []).filter(matchesFilters)
-  const hero = browse.find(item => item.backdrop) ?? browse[0]
+  // Lead every shelf with titles the page has not shown yet; repeats move to its end.
+  const shown = new Set<string>()
+  const shelves = (discover?.shelves ?? []).map(shelf => {
+    const items = shelf.titles.filter(matchesFilters)
+    const ordered = shelf.ranked ? items : [...items.filter(item => !shown.has(item.id)), ...items.filter(item => shown.has(item.id))]
+    for (const item of items) shown.add(item.id)
+    return { ...shelf, titles: ordered }
+  }).filter(shelf => shelf.titles.length >= (shelf.ranked ? 3 : 4))
+  const discovering = shelves.length > 0
+  const heroPool = (shelves.find(shelf => shelf.ranked)?.titles ?? browse).filter(item => item.backdrop).slice(0, 6)
+  const hero = heroPool[heroIndex % Math.max(1, heroPool.length)] ?? browse.find(item => item.backdrop) ?? browse[0]
+
+  useEffect(() => {
+    if (heroPool.length < 2 || heroPaused || !visible || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => { if (!document.hidden) setHeroIndex(index => index + 1) }, 9000)
+    return () => window.clearInterval(timer)
+  }, [heroPool.length, heroPaused, visible])
   const roomKey = current?.source === 'external' ? streamKey(current.ref) : null
   const roomProvider = roomKey ? providerOf(roomKey) : null
   const roomOpenUrl = current && roomKey && roomProvider === 'net77' && netMirrorInstalled
@@ -259,10 +282,11 @@ export function StreamingHub({ roomId, current, ready, visible }: {
   return (
     <div className="stream-hub">
       {!query && showOfficialCatalog && (
-        <section className="stream-hero" aria-label="Featured streaming title">
+        <section className="stream-hero" aria-label="Featured streaming title" onPointerEnter={() => setHeroPaused(true)}
+          onPointerLeave={() => setHeroPaused(false)} onFocus={() => setHeroPaused(true)} onBlur={() => setHeroPaused(false)}>
           <div className="stream-hero-art"><Art src={hero?.backdrop ?? '/watch/streaming-marquee.jpg'} eager /></div>
           <div className="stream-hero-content">
-            <div className="stream-overline"><span />{hero ? 'Featured in India' : 'Streaming in India'}</div>
+            <div className="stream-overline"><span />{hero ? heroPool.includes(hero) && discovering ? `#${heroPool.indexOf(hero) + 1} in India this week` : 'Featured in India' : 'Streaming in India'}</div>
             <h2>{hero?.title ?? <>Find your next<br />watch.</>}</h2>
             {hero ? <><span className="stream-hero-meta">{yearLine(hero)}</span><p>{hero.overview}</p></>
               : <p>Choose a movie or series and watch it with your room.</p>}
@@ -272,6 +296,10 @@ export function StreamingHub({ roomId, current, ready, visible }: {
                 : <a className="stream-action" href="#stream-search"><Search aria-hidden /> Find a title</a>}
               <div className="stream-badges">{(hero?.offers.map(offer => offer.provider) ?? ['prime', 'hotstar'] as const).map(provider => <ProviderMark key={provider} provider={provider} />)}</div>
             </div>
+            {heroPool.length > 1 && <div className="stream-hero-dots" role="group" aria-label="Featured titles">
+              {heroPool.map((item, index) => <button key={item.id} type="button" aria-label={`Feature ${item.title}`}
+                aria-pressed={item === hero} onClick={() => setHeroIndex(index)} />)}
+            </div>}
           </div>
         </section>
       )}
@@ -334,11 +362,12 @@ export function StreamingHub({ roomId, current, ready, visible }: {
             })} />
             {!page && !browseError && <div className="stream-skeleton" role="status" aria-label="Loading streaming titles">{[1, 2, 3, 4, 5].map(n => <span key={n} />)}</div>}
             {browseError && <p className="stream-notice" role="alert">Couldn’t reach the streaming catalog. <button type="button" onClick={() => setRefresh(n => n + 1)}>Try again</button></p>}
-            {browse.length > 0 && <Shelf label={filter === 'all' ? 'Popular right now' : `Popular on ${PROVIDERS[filter].name}`} items={browse.slice(0, 12)} onChoose={choose} />}
-            {filter === 'all' && (['hotstar', 'prime'] as const).map(provider => <Shelf key={provider} label={`On ${PROVIDERS[provider].name}`}
-              items={browse.filter(item => item.offers.some(offer => offer.provider === provider)).slice(0, 12)} onChoose={choose} />)}
-            {browse.length > 12 && <section className="stream-shelf" aria-label="All streaming titles"><div className="stream-heading"><h2>More to explore</h2></div>
-              <div className="stream-grid">{browse.slice(12).map(item => <TitleCard key={item.id} item={item} onChoose={choose} />)}</div>
+            {shelves.map(shelf => <Shelf key={shelf.id} label={shelf.label} items={shelf.titles} ranked={shelf.ranked} onChoose={choose} />)}
+            {!discovering && browse.length > 0 && <Shelf label={filter === 'all' ? 'Popular right now' : `Popular on ${PROVIDERS[filter].name}`} items={browse.slice(0, 12)} onChoose={choose} />}
+            {filter === 'all' && (['hotstar', 'prime'] as const).map(provider => <Shelf key={provider} label={`Popular on ${PROVIDERS[provider].name}`}
+              items={browse.filter(item => item.offers.some(offer => offer.provider === provider)).slice(0, 20)} onChoose={choose} />)}
+            {browse.length > (discovering ? 0 : 12) && <section className="stream-shelf" aria-label="All streaming titles"><div className="stream-heading"><h2>{discovering ? 'Keep exploring' : 'More to explore'}</h2></div>
+              <div className="stream-grid">{browse.slice(discovering ? 0 : 12).map(item => <TitleCard key={item.id} item={item} onChoose={choose} />)}</div>
             </section>}
             {page && browse.length === 0 && <div className="stream-empty"><Film aria-hidden /><div><strong>{page.titles.length ? 'No titles with these filters' : 'Browse directly on a provider'}</strong>
               <p>{page.titles.length ? 'Try another service or load more titles.' : 'Open a movie or episode and use the Huddle panel to start it for the room.'}</p>

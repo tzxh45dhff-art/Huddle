@@ -179,11 +179,16 @@ function parseDetails(raw: unknown): CatalogDetails {
   return { title: title(raw), episodes }
 }
 
-async function reserve() {
+const monthlyBudget = 1000
+// Discovery shelves stop refreshing here, leaving the rest of the month's
+// calls for searches and episode lists, which nothing else can answer.
+const discoveryBudget = 800
+
+async function reserve(limit = monthlyBudget) {
   const month = new Date().toISOString().slice(0, 7)
   return await prisma.$executeRaw`
     INSERT INTO StreamingCatalogBudget (month, used) VALUES (${month}, 1)
-    ON CONFLICT (month) DO UPDATE SET used = used + 1 WHERE used < 1000
+    ON CONFLICT (month) DO UPDATE SET used = used + 1 WHERE used < ${limit}
   ` > 0
 }
 
@@ -191,15 +196,21 @@ function decode<T>(row: { payload: string } | null, fallback: T): T {
   try { return row ? JSON.parse(row.payload) as T : fallback } catch { return fallback }
 }
 
-async function fetchCached<T>(key: string, path: string, parse: (raw: unknown) => T, fallback: T) {
+async function fetchCached<T>(key: string, path: string, parse: (raw: unknown) => T, fallback: T,
+  options: { ttl?: number; budget?: number; stale?: boolean } = {}) {
   const row = await prisma.streamingCatalogPage.findUnique({ where: { key } })
   const cached = decode(row, fallback)
   if (row && row.expiresAt.getTime() > Date.now()) return { value: cached, source: 'cached' as const }
   if (!env.streamingAvailabilityKey) return { value: cached, source: row ? 'cached' as const : 'unconfigured' as const }
   const running = pending.get(key)
+  // An expired copy can answer now while the fresh one loads for the next visit.
+  if (row && options.stale) {
+    if (!running) void fetchCached(key, path, parse, fallback, { ...options, stale: false }).catch(() => undefined)
+    return { value: cached, source: 'cached' as const }
+  }
   if (running) return await running as { value: T; source: Source }
   const fetchPage = async (): Promise<{ value: T; source: Source }> => {
-    if (!await reserve()) return { value: cached, source: 'limited' }
+    if (!await reserve(options.budget)) return { value: cached, source: 'limited' }
     try {
       const response = await fetch(apiBase + path, {
         headers: { 'X-API-Key': env.streamingAvailabilityKey },
@@ -209,7 +220,7 @@ async function fetchCached<T>(key: string, path: string, parse: (raw: unknown) =
       if (response.status === 429) return { value: cached, source: 'limited' }
       if (!response.ok) return { value: cached, source: 'offline' }
       const value = parse(await response.json())
-      const data = { payload: JSON.stringify(value), expiresAt: new Date(Date.now() + ttl) }
+      const data = { payload: JSON.stringify(value), expiresAt: new Date(Date.now() + (options.ttl ?? ttl)) }
       await prisma.streamingCatalogPage.upsert({ where: { key }, update: data, create: { key, ...data } })
       return { value, source: 'live' }
     } catch {
@@ -289,6 +300,89 @@ export async function streamingCatalog(query: string, cursor: string) {
   const page = await lookupCatalog(query, cursor)
   // Apply corrections when serving the response, including existing cached pages.
   return { ...page, titles: page.titles.map(correctedArtwork) }
+}
+
+/**
+ * The home page's shelves, in the order they are shown.
+ *
+ * Each shelf is one catalog call covering both services, cached for everyone.
+ * Fast-moving shelves refresh daily; genres, languages and ratings barely move,
+ * so they refresh every few days. That keeps the whole page near a dozen calls
+ * a day, well inside the free plan.
+ */
+type Shelf = { id: string; label: string; path: string; days: number; ranked?: boolean }
+const everyCatalog = 'prime.subscription,prime.free,hotstar.subscription,hotstar.free'
+const day = 24 * 60 * 60 * 1000
+const filters = (params: Record<string, string>) => '/shows/search/filters?' + new URLSearchParams({
+  country: 'in', catalogs: everyCatalog, series_granularity: 'show', ...params,
+})
+const genre = (id: string, label: string, params: Record<string, string> = {}): Shelf =>
+  ({ id: `genre-${id}`, label, days: 3, path: filters({ genres: id, order_by: 'popularity_1month', ...params }) })
+const language = (code: string, label: string, params: Record<string, string> = {}): Shelf =>
+  ({ id: `lang-${code}`, label, days: 3, path: filters({ show_original_language: code, order_by: 'popularity_1year', rating_min: '55', ...params }) })
+
+export const discoverShelves: Shelf[] = [
+  { id: 'top10', label: 'Top 10 in India this week', days: 1, ranked: true, path: filters({ order_by: 'popularity_1week' }) },
+  { id: 'new', label: 'New on Prime Video & JioHotstar', days: 1, path: '/changes?' + new URLSearchParams({
+    country: 'in', catalogs: everyCatalog, change_type: 'new', item_type: 'show',
+  }) },
+  { id: 'movies', label: 'Popular movies', days: 1, path: filters({ show_type: 'movie', order_by: 'popularity_1week' }) },
+  { id: 'series', label: 'Binge-worthy series', days: 1, path: filters({ show_type: 'series', order_by: 'popularity_1month' }) },
+  language('hi', 'Hindi hits'),
+  genre('thriller', 'Edge-of-your-seat thrillers'),
+  { id: 'acclaimed-movies', label: 'Critically acclaimed films', days: 7, path: filters({ show_type: 'movie', order_by: 'rating', rating_min: '75' }) },
+  genre('comedy', 'Comedies to put on together'),
+  language('ta', 'Tamil cinema & series'),
+  genre('action', 'Action & adventure'),
+  { id: 'acclaimed-series', label: 'Top-rated series', days: 7, path: filters({ show_type: 'series', order_by: 'rating', rating_min: '75' }) },
+  language('te', 'Telugu blockbusters'),
+  genre('crime', 'Crime & mystery'),
+  genre('romance', 'Romance'),
+  language('ml', 'Malayalam picks'),
+  genre('horror', 'Horror night'),
+  genre('scifi', 'Sci-fi & fantasy'),
+  language('ko', 'Korean dramas', { show_type: 'series' }),
+  genre('animation', 'Anime', { show_original_language: 'ja' }),
+  genre('family', 'Family & animation'),
+  { id: 'favourites', label: 'All-time favourites', days: 7, path: filters({ order_by: 'popularity_alltime' }) },
+  genre('documentary', 'Documentaries'),
+  genre('reality', 'Reality TV', { show_type: 'series' }),
+  genre('history', 'History & war'),
+]
+
+/** `/changes` lists events, each naming a show; keep the shows in event order. */
+function parseChanges(raw: unknown): CatalogPage {
+  const response = object(raw)
+  const shows = object(response.shows)
+  const ids = [...new Set(list(response.changes).map(change => short(object(change).showId, 64)))]
+  return { titles: ids.map(id => title(shows[id])).filter(row => row !== null), next: null }
+}
+
+/** A few shelves at a time: the catalog throttles bursts, and a cold page asks for all of them. */
+async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promise<R>) {
+  const results: R[] = []
+  for (let index = 0; index < items.length; index += size) {
+    results.push(...await Promise.all(items.slice(index, index + size).map(run)))
+  }
+  return results
+}
+
+export async function streamingDiscover() {
+  const shelves = await inBatches(discoverShelves, 4, async (shelf) => {
+    // Stored as browse pages, so title search can answer from them too.
+    const response = await fetchCached('browse:shelf:' + shelf.id, shelf.path,
+      shelf.id === 'new' ? parseChanges : (raw) => parsePage(raw, false), noPage,
+      { ttl: shelf.days * day, budget: discoveryBudget, stale: true })
+    const titles = response.value.titles.map(correctedArtwork)
+    return {
+      shelf: { id: shelf.id, label: shelf.label, ranked: Boolean(shelf.ranked), titles: shelf.ranked ? titles.slice(0, 10) : titles },
+      source: response.source,
+    }
+  })
+  const sources = shelves.map(entry => entry.source)
+  const source: Source = sources.includes('live') ? 'live' : sources.includes('cached') ? 'cached'
+    : sources.includes('limited') ? 'limited' : sources.includes('offline') ? 'offline' : 'unconfigured'
+  return { shelves: shelves.map(entry => entry.shelf).filter(shelf => shelf.titles.length), source }
 }
 
 export async function streamingDetails(id: string) {
