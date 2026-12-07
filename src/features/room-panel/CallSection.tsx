@@ -134,6 +134,30 @@ export function CallSection({
         ))}
       </div>
 
+      {/* How each line is doing — so a bad call says why instead of just sounding bad. */}
+      {call.peers.some((peer) => peer.quality) && (
+        <ul className="mt-2 space-y-0.5 px-1 text-[0.68rem] leading-relaxed text-dusk" aria-label="Connection quality">
+          {call.peers.map((peer) =>
+            peer.quality ? (
+              <li key={peer.socketId} className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className={cn(
+                    'size-1.5 shrink-0 rounded-full',
+                    (peer.quality.loss ?? 0) >= 5 || (peer.quality.rtt ?? 0) >= 400 ? 'bg-signal-bright' : (peer.quality.loss ?? 0) >= 2 || (peer.quality.rtt ?? 0) >= 250 ? 'bg-amber-300' : 'bg-emerald-400',
+                  )}
+                />
+                <span className="truncate">
+                  {peer.name} · {peer.quality.route === 'direct' ? 'direct' : peer.quality.route === 'relay' ? 'via relay' : 'via relay (TCP)'}
+                  {peer.quality.rtt !== null && ` · ${peer.quality.rtt} ms`}
+                  {peer.quality.loss !== null && ` · ${peer.quality.loss}% lost`}
+                </span>
+              </li>
+            ) : null,
+          )}
+        </ul>
+      )}
+
       {call.peers.length === 0 && (
         <p className="px-1 pt-2.5 text-[0.72rem] leading-relaxed text-mist">
           Waiting for someone else to join.

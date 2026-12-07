@@ -109,10 +109,34 @@ function favourVoice(sender: RTCRtpSender) {
     if (!params.encodings?.length) params.encodings = [{}]
     params.encodings[0]!.priority = 'high'
     params.encodings[0]!.networkPriority = 'high'
-    params.encodings[0]!.maxBitrate = 48_000
+    // Room for the voice and its spare copy (RED) without squeezing either.
+    params.encodings[0]!.maxBitrate = 64_000
     void sender.setParameters(params).catch(() => undefined)
   } catch {
     /* Not supported here: the browser's defaults stand. */
+  }
+}
+
+/**
+ * Each piece of voice is sent twice (RED, "redundant audio").
+ *
+ * Robotic, stretched voice on calls between networks is lost packets: the
+ * receiver has a hole and fills it by stretching what it has. With RED every
+ * packet also carries a copy of the one before it, so a single loss is
+ * covered by the next packet and nothing needs stretching. It costs a little
+ * more upload — voice is tiny next to video — and it is what the big calling
+ * apps do. Browsers without it just negotiate plain Opus.
+ */
+function sendVoiceTwice(pc: RTCPeerConnection, sender: RTCRtpSender) {
+  try {
+    const transceiver = pc.getTransceivers().find((t) => t.sender === sender)
+    const codecs = RTCRtpReceiver.getCapabilities?.('audio')?.codecs
+    if (!transceiver?.setCodecPreferences || !codecs) return
+    const red = codecs.filter((c) => c.mimeType.toLowerCase() === 'audio/red')
+    if (!red.length) return
+    transceiver.setCodecPreferences([...red, ...codecs.filter((c) => c.mimeType.toLowerCase() !== 'audio/red')])
+  } catch {
+    /* Not supported: plain Opus, which still works. */
   }
 }
 
@@ -124,10 +148,21 @@ export type CallPeer = {
   cameraOff: boolean
 }
 
+/** How the line to one person is doing, read from the browser's own stats every few seconds. */
+export type CallQuality = {
+  /** Straight between the two devices, or bounced through the relay (over UDP, or the slower TCP). */
+  route: 'direct' | 'relay' | 'relay-tcp'
+  /** Round trip in milliseconds. */
+  rtt: number | null
+  /** Share of their audio packets lost in the last few seconds, 0–100. */
+  loss: number | null
+}
+
 export type RemotePeer = CallPeer & {
   stream: MediaStream | null
   /** Connection lost or never established — usually a NAT needing TURN. */
   failed: boolean
+  quality?: CallQuality
 }
 
 export type CallStatus = 'idle' | 'requesting' | 'live' | 'denied' | 'unsupported' | 'full'
@@ -251,7 +286,10 @@ export function useMeshCall(roomId: string | null) {
         for (const track of local.getTracks()) {
           const sender = pc.addTrack(track, local)
           if (track.kind === 'video') capVideo(sender)
-          else favourVoice(sender)
+          else {
+            favourVoice(sender)
+            sendVoiceTwice(pc, sender)
+          }
         }
       }
 
@@ -667,6 +705,51 @@ export function useMeshCall(roomId: string | null) {
     setCameraOff(next)
     publishState(muted, next)
   }, [muted, cameraOff, publishState])
+
+  /*
+   * The line to each person, measured. Polled every three seconds while the
+   * call is live and shown under the tiles, so a bad call says why — relayed
+   * over TCP, a long round trip, packets lost — instead of just sounding bad.
+   */
+  const lastAudio = useRef(new Map<string, { lost: number; received: number }>())
+  useEffect(() => {
+    if (status !== 'live') return
+    const timer = window.setInterval(async () => {
+      for (const [peerId, entry] of connections.current) {
+        try {
+          const stats = await entry.pc.getStats()
+          let pair: RTCIceCandidatePairStats | undefined
+          let lost = 0
+          let received = 0
+          stats.forEach((report) => {
+            if (report.type === 'transport' && report.selectedCandidatePairId) pair = stats.get(report.selectedCandidatePairId)
+            if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+              lost += report.packetsLost ?? 0
+              received += report.packetsReceived ?? 0
+            }
+          })
+          if (!pair) stats.forEach((report) => {
+            if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') pair = report
+          })
+          if (!pair) continue
+          const local = stats.get(pair.localCandidateId) as { candidateType?: string; relayProtocol?: string } | undefined
+          const remote = stats.get(pair.remoteCandidateId) as { candidateType?: string } | undefined
+          const relayed = local?.candidateType === 'relay' || remote?.candidateType === 'relay'
+          const route: CallQuality['route'] = !relayed ? 'direct' : local?.relayProtocol && local.relayProtocol !== 'udp' ? 'relay-tcp' : 'relay'
+          const before = lastAudio.current.get(peerId)
+          lastAudio.current.set(peerId, { lost, received })
+          const dLost = before ? lost - before.lost : 0
+          const dReceived = before ? received - before.received : 0
+          const loss = before && dLost + dReceived > 0 ? Math.round((dLost / (dLost + dReceived)) * 100) : null
+          const rtt = pair.currentRoundTripTime !== undefined ? Math.round(pair.currentRoundTripTime * 1000) : null
+          setPeers((current) => (current[peerId] ? { ...current, [peerId]: { ...current[peerId]!, quality: { route, rtt, loss } } } : current))
+        } catch {
+          /* A connection closing mid-read: the next tick catches up. */
+        }
+      }
+    }, 3_000)
+    return () => window.clearInterval(timer)
+  }, [status])
 
   const hasCamera = (localStream?.getVideoTracks().length ?? 0) > 0
 
