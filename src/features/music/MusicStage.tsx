@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 
+import { LoopButton } from '@/features/music/LoopButton'
 import { CoverAmbience } from '@/features/music/CoverAmbience'
 import { useMusic } from '@/features/music/MusicContext'
 import { MusicBrowser } from '@/features/music/MusicBrowser'
@@ -311,6 +312,8 @@ export function MusicStage({
                     >
                       <SkipForward aria-hidden className="size-4" />
                     </button>
+
+                    <LoopButton className="size-11 sm:size-9" />
 
                     {/* Personal, so it never touches the room's playback. */}
                     <label className="hidden items-center gap-2 pl-1 pr-1 lg:flex">

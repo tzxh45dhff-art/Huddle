@@ -1,6 +1,9 @@
 export type MusicSource = 'file' | 'youtube'
 
-export type MusicAction = 'load' | 'play' | 'pause' | 'seek' | 'advance' | 'open' | 'singalong'
+export type MusicAction = 'load' | 'play' | 'pause' | 'seek' | 'advance' | 'open' | 'singalong' | 'loop' | 'replay'
+
+/** What happens when a song ends: move on, play it once more, or keep playing it. */
+export type LoopMode = 'off' | 'once' | 'always'
 
 export type Track = {
   id: string
@@ -39,6 +42,8 @@ export type MusicSnapshot = {
   /** Changes when `seq` restarts, so a restarted session isn't read as stale. */
   epoch: number
   by: { id: string; name: string; action: MusicAction } | null
+  /** Missing from a server that predates looping. */
+  loop?: LoopMode
   listeners: Listener[]
   serverTime: number
 }

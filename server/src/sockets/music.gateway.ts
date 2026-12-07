@@ -206,6 +206,12 @@ export function attachMusicGateway(io: Server) {
           control = { action: 'seek', position }
           break
         }
+        case 'loop': {
+          const mode = body.mode as music.LoopMode
+          if (!music.LOOP_MODES.includes(mode)) return
+          control = { action: 'loop', mode }
+          break
+        }
         default:
           return
       }
@@ -273,7 +279,19 @@ export function attachMusicGateway(io: Server) {
       )
     }
 
-    socket.on('music:ended', (raw: unknown) => void step(raw, 'next'))
+    /* A song that ends on its own loops if the room asked for it; only skipping moves on regardless. */
+    socket.on('music:ended', (raw: unknown) => {
+      const roomId = roomIdFrom(raw)
+      if (!roomId || !staged.has(roomId)) return
+      const seq = numberFrom((raw ?? {}) as Record<string, unknown>, 'seq')
+      const current = music.snapshot(roomId)
+      if (seq !== undefined && seq !== current.seq) return
+      if (current.loop !== 'off' && current.track) {
+        io.to(stageRoom(roomId)).emit('music:state', music.apply(roomId, self, { action: 'replay' }))
+        return
+      }
+      void step(raw, 'next')
+    })
     socket.on('music:next', (raw: unknown) => void step(raw, 'next'))
     socket.on('music:previous', (raw: unknown) => void step(raw, 'previous'))
 

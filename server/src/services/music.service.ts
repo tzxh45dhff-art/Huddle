@@ -36,8 +36,19 @@ export const MUSIC_ACTIONS = [
   'advance',
   'open',
   'singalong',
+  'loop',
+  'replay',
 ] as const
 export type MusicAction = (typeof MUSIC_ACTIONS)[number]
+
+/**
+ * What happens when a song ends: move on, play it once more, or keep playing
+ * it. The room's setting, like everything else here — whoever sets it, it
+ * loops for everybody, and it is the server that restarts the song, so even
+ * a page that has never heard of looping follows along.
+ */
+export const LOOP_MODES = ['off', 'once', 'always'] as const
+export type LoopMode = (typeof LOOP_MODES)[number]
 
 type Listener = { userId: string; name: string; singing: boolean; recording: boolean }
 
@@ -54,6 +65,7 @@ type Session = {
   epoch: number
   by: { id: string; name: string; action: MusicAction } | null
   listeners: Map<string, Listener>
+  loop: LoopMode
 }
 
 const sessions = new Map<string, Session>()
@@ -71,6 +83,7 @@ function blank(): Session {
     epoch: Date.now() * 1000 + (epochCounter % 1000),
     by: null,
     listeners: new Map(),
+    loop: 'off',
   }
 }
 
@@ -100,6 +113,7 @@ export type MusicSnapshot = {
   seq: number
   epoch: number
   by: Session['by']
+  loop: LoopMode
   listeners: { id: string; name: string; singing: boolean; recording: boolean }[]
   serverTime: number
 }
@@ -114,6 +128,7 @@ export function snapshot(roomId: string): MusicSnapshot {
     seq: state.seq,
     epoch: state.epoch,
     by: state.by,
+    loop: state.loop,
     /* One entry per person, not per socket — a second tab is not a second
        person in the room, and would otherwise show up singing along. */
     listeners: [
@@ -209,6 +224,9 @@ export type MusicControl =
   | { action: 'advance'; track: Track | null }
   | { action: 'open' }
   | { action: 'singalong' }
+  | { action: 'loop'; mode: LoopMode }
+  /** The song ended with looping on: back to the start, for everyone. */
+  | { action: 'replay' }
 
 function clampPosition(state: Session, seconds: number) {
   if (!Number.isFinite(seconds)) return state.position
@@ -235,6 +253,8 @@ export function apply(
     case 'advance': {
       state.track = control.action === 'load' ? control.track : control.track
       state.position = control.action === 'load' ? clampPosition(state, control.position ?? 0) : 0
+      /* "Once more" was about the song that was on; a different song starts clean. */
+      if (state.loop === 'once') state.loop = 'off'
       /* Choosing a track is the intent to hear it, and a queue that has
          advanced should keep playing rather than stop between songs. */
       state.playing = state.track !== null
@@ -264,6 +284,18 @@ export function apply(
       break
     }
 
+    case 'replay': {
+      state.position = 0
+      state.playing = state.track !== null
+      state.at = now
+      if (state.loop === 'once') state.loop = 'off'
+      break
+    }
+
+    case 'loop':
+      state.loop = control.mode
+      break
+
     case 'open':
     case 'singalong':
       /* Neither moves playback. They exist so the room learns someone arrived,
@@ -271,7 +303,9 @@ export function apply(
       break
   }
 
-  if (control.action !== 'open') state.seq += 1
+  /* Changing the loop setting moves nobody's playback, so it doesn't bump `seq`
+     — an end-of-song report stamped a moment earlier must still count. */
+  if (control.action !== 'open' && control.action !== 'loop') state.seq += 1
   state.by = { id: user.id, name: user.name, action: control.action }
 
   return snapshot(roomId)

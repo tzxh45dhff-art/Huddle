@@ -14,6 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 
+import { LoopButton } from '@/features/music/LoopButton'
 import { formatTime, type MusicSnapshot } from '@/features/music/types'
 import { cn } from '@/lib/utils'
 
@@ -168,6 +169,8 @@ export function MusicControls({
         >
           <SkipForward aria-hidden className="size-4" />
         </button>
+
+        <LoopButton className="size-10 border border-white/12" />
 
         <div className="min-w-0 flex-1" />
 

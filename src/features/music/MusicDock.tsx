@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Mic, Music4, Pause, Play, SkipForward, X } from 'lucide-react'
 
+import { LoopButton } from '@/features/music/LoopButton'
 import { useMusic } from '@/features/music/MusicContext'
 import { useCoverPalette } from '@/features/music/useCoverPalette'
 
@@ -137,6 +138,8 @@ export function MusicDock({
             >
               <SkipForward aria-hidden className="size-3.5" />
             </button>
+
+            <LoopButton className="size-8" iconClassName="size-3.5" />
 
             {/*
               Leaves the session — yours only.
