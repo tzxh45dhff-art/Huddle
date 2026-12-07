@@ -88,9 +88,31 @@ function capVideo(sender: RTCRtpSender) {
     if (!params.encodings?.length) params.encodings = [{}]
     params.encodings[0]!.maxBitrate = VIDEO_BITRATE
     params.encodings[0]!.maxFramerate = 24
+    /* When the connection tightens, the picture gives way before the voice does. */
+    params.encodings[0]!.priority = 'low'
+    params.encodings[0]!.networkPriority = 'low'
     void sender.setParameters(params).catch(() => undefined)
   } catch {
     /* Not supported here: the browser picks its own rate. */
+  }
+}
+
+/**
+ * Voice first. A call where the picture stutters is fine; one where the voice
+ * breaks up into robot noise is not. High priority tells the browser to keep
+ * the audio whole and cut the video when the network can't carry both, and a
+ * little more bitrate keeps Opus clear rather than squeezed.
+ */
+function favourVoice(sender: RTCRtpSender) {
+  try {
+    const params = sender.getParameters()
+    if (!params.encodings?.length) params.encodings = [{}]
+    params.encodings[0]!.priority = 'high'
+    params.encodings[0]!.networkPriority = 'high'
+    params.encodings[0]!.maxBitrate = 48_000
+    void sender.setParameters(params).catch(() => undefined)
+  } catch {
+    /* Not supported here: the browser's defaults stand. */
   }
 }
 
@@ -229,6 +251,7 @@ export function useMeshCall(roomId: string | null) {
         for (const track of local.getTracks()) {
           const sender = pc.addTrack(track, local)
           if (track.kind === 'video') capVideo(sender)
+          else favourVoice(sender)
         }
       }
 
@@ -392,7 +415,8 @@ export function useMeshCall(roomId: string | null) {
       setError(null)
 
       let media: MediaStream
-      const AUDIO = { echoCancellation: true, noiseSuppression: true }
+      /* Mono speech with the browser's echo, noise and level control — the settings phones are tuned for on calls. */
+      const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
 
       if (audioOnly) {
         try {
