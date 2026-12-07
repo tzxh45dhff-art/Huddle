@@ -677,7 +677,7 @@ export function DashboardPage() {
                  are allowed to grow into each other. The chip truncates
                  instead, which is the one of the two that can afford to. */
               <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-2.5">
-                <VoiceButton roomId={activeRoomId} />
+                <VoiceButton call={call} />
                 <FunDock
                   others={others}
                   events={fun.events}

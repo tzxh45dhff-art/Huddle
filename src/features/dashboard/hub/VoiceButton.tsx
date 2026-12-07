@@ -1,22 +1,24 @@
 import { useEffect, useRef } from 'react'
 import { Mic, MicOff } from 'lucide-react'
 
-import { useVoiceRelay } from '@/hooks/useVoiceRelay'
+import type { useMeshCall } from '@/features/room-panel/useMeshCall'
 import { cn } from '@/lib/utils'
 
 /**
- * The room's quick, always-easy voice: one button, on or off.
+ * The room's quick voice: one button, on or off.
  *
- * Deliberately its own thing, not the "Chat & call" panel's WebRTC call —
- * see `useVoiceRelay` for why. This is the ambient, toggle-and-go voice;
- * that one is the deliberate, camera-capable call. Both can be live at once
- * without conflict, since neither touches the other's connections.
+ * It joins the room's one call — the same call as "Chat & call" — with the
+ * microphone only. It used to be a separate voice system relayed through the
+ * server, and the two could not hear each other: someone on Voice and someone
+ * on the call were in different rooms without knowing it. One call means
+ * whoever is talking, by either way in, hears everyone else.
  */
-export function VoiceButton({ roomId }: { roomId: string | null }) {
-  const { state, toggle, level } = useVoiceRelay(roomId)
+export function VoiceButton({ call }: { call: ReturnType<typeof useMeshCall> }) {
+  const { status, micLevel: level, othersOnCall } = call
   const ring = useRef<HTMLSpanElement>(null)
 
-  const live = state === 'live'
+  const live = status === 'live'
+  const toggle = () => (live ? call.leave() : void call.join(true))
 
   /* Written to a CSS variable from inside the animation frame rather than
      kept in state — a voice meter re-rendering React at 60fps would drag the
@@ -37,20 +39,26 @@ export function VoiceButton({ roomId }: { roomId: string | null }) {
   }, [live, level])
 
   const label = live
-    ? 'Live in the room'
-    : state === 'requesting'
+    ? call.muted
+      ? 'Muted'
+      : 'Live in the room'
+    : status === 'requesting'
       ? 'Asking for the mic…'
-      : state === 'denied'
+      : status === 'denied'
         ? 'Mic blocked'
-        : state === 'unsupported'
+        : status === 'unsupported'
           ? 'Not supported here'
-          : 'Mic off'
+          : status === 'full'
+            ? 'Call is full'
+            : othersOnCall > 0
+              ? `${othersOnCall} talking · tap to join`
+              : 'Mic off'
 
   return (
     <button
       type="button"
       onClick={toggle}
-      disabled={state === 'requesting'}
+      disabled={status === 'requesting'}
       aria-pressed={live}
       className={cn(
         'glass-pill-ink pointer-events-auto group/mic flex items-center gap-3 rounded-full py-2 pl-2 pr-5 outline-none',

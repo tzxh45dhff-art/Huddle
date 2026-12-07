@@ -38,6 +38,13 @@ const STUN_ONLY: RTCIceServer[] = [
 type IceConfig = { iceServers: RTCIceServer[]; relay: boolean }
 
 let icePromise: Promise<IceConfig> | null = null
+let iceFetchedAt = 0
+/*
+ * Relay credentials are short-lived (Metered issues expiring ones), so a tab
+ * left open for an evening must not keep handing out yesterday's. Five
+ * minutes is long enough that a burst of joins shares one fetch.
+ */
+const ICE_TTL_MS = 5 * 60_000
 
 /**
  * ICE servers, from the server.
@@ -48,7 +55,9 @@ let icePromise: Promise<IceConfig> | null = null
  * doesn't change between calls.
  */
 function loadIce(): Promise<IceConfig> {
+  if (icePromise && Date.now() - iceFetchedAt > ICE_TTL_MS) icePromise = null
   if (!icePromise) {
+    iceFetchedAt = Date.now()
     icePromise = api
       .get<IceConfig>('/ice')
       .then((config) => ({
@@ -70,6 +79,19 @@ function loadIce(): Promise<IceConfig> {
       })
   }
   return icePromise
+}
+
+/** Holds each outgoing video stream to a bitrate a phone network can sustain. */
+function capVideo(sender: RTCRtpSender) {
+  try {
+    const params = sender.getParameters()
+    if (!params.encodings?.length) params.encodings = [{}]
+    params.encodings[0]!.maxBitrate = VIDEO_BITRATE
+    params.encodings[0]!.maxFramerate = 24
+    void sender.setParameters(params).catch(() => undefined)
+  } catch {
+    /* Not supported here: the browser picks its own rate. */
+  }
 }
 
 export type CallPeer = {
@@ -102,9 +124,31 @@ type Connection = {
    * that negotiates fine and then never connects.
    */
   pending: RTCIceCandidateInit[]
-  /** Guards the one automatic ICE restart, so it cannot loop. */
-  restarted: boolean
+  /** ICE restarts tried since this peer was last connected — capped, so it cannot loop. */
+  restarts: number
+  /** A pending "still down?" check after a drop. */
+  watchdog: ReturnType<typeof setTimeout> | null
+  /**
+   * Signalling messages for this peer, applied one at a time.
+   *
+   * Each step is async; letting a candidate run while the description before
+   * it is still being applied is how a call negotiates and then never
+   * connects. A chain keeps them in the order they were sent.
+   */
+  queue: Promise<void>
 }
+
+/** Restarts allowed before a peer is shown as failed for good. */
+const MAX_RESTARTS = 3
+/** How long a "disconnected" peer gets to come back by itself before we re-gather. */
+const DISCONNECT_GRACE_MS = 3_000
+/**
+ * Video sent to each person. In a mesh every viewer is a separate upload, and
+ * relayed video is what burns through the relay — a capped, steady stream
+ * connects more often and stutters less than an ambitious one that a phone
+ * network can't hold.
+ */
+const VIDEO_BITRATE = 550_000
 
 export function useMeshCall(roomId: string | null) {
   const [status, setStatus] = useState<CallStatus>('idle')
@@ -117,6 +161,8 @@ export function useMeshCall(roomId: string | null) {
   userMuteRef.current = userMuted
   const muted = userMuted || gameMuted
   const [cameraOff, setCameraOff] = useState(false)
+  const cameraRef = useRef(cameraOff)
+  cameraRef.current = cameraOff
   const [error, setError] = useState<string | null>(null)
   /** People on the call you have not joined, for the panel's badge. */
   const [othersOnCall, setOthersOnCall] = useState(0)
@@ -172,13 +218,18 @@ export function useMeshCall(roomId: string | null) {
         makingOffer: false,
         ignoreOffer: false,
         pending: [],
-        restarted: false,
+        restarts: 0,
+        watchdog: null,
+        queue: Promise.resolve(),
       }
       connections.current.set(peerId, entry)
 
       const local = stream.current
       if (local) {
-        for (const track of local.getTracks()) pc.addTrack(track, local)
+        for (const track of local.getTracks()) {
+          const sender = pc.addTrack(track, local)
+          if (track.kind === 'video') capVideo(sender)
+        }
       }
 
       pc.onnegotiationneeded = async () => {
@@ -220,9 +271,33 @@ export function useMeshCall(roomId: string | null) {
         }))
       }
 
+      /*
+       * Recovery.
+       *
+       * "disconnected" is often a blip (a phone switching networks, a lift)
+       * and comes back on its own; if it hasn't within a few seconds, or the
+       * connection has failed outright, ICE is restarted — re-gather and
+       * re-offer — up to a few times. The impolite side goes first; the polite
+       * side follows a moment later only if the first try didn't take, so the
+       * two ends don't restart into each other.
+       */
+      const restart = () => {
+        if (pc.connectionState === 'connected' || pc.signalingState === 'closed' || entry.restarts >= MAX_RESTARTS) return
+        entry.restarts += 1
+        try {
+          pc.restartIce()
+        } catch {
+          /* Older browsers lack restartIce; the tile already says failed. */
+        }
+      }
+
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState
-        const dead = state === 'failed'
+        if (entry.watchdog) clearTimeout(entry.watchdog)
+        entry.watchdog = null
+
+        if (state === 'connected') entry.restarts = 0
+        const dead = state === 'failed' && entry.restarts >= MAX_RESTARTS
 
         setPeers((current) => {
           const peer = current[peerId]
@@ -231,22 +306,10 @@ export function useMeshCall(roomId: string | null) {
           return { ...current, [peerId]: { ...peer, failed: dead } }
         })
 
-        /*
-         * One automatic retry on failure.
-         *
-         * `failed` often means the candidates that were gathered went stale —
-         * a network switched from wifi to cellular, or a relay expired. An ICE
-         * restart re-gathers and re-offers, which recovers the call without
-         * anyone having to hang up. Only the impolite side restarts, so the
-         * two ends don't both do it and collide.
-         */
-        if (dead && !entry.polite && !entry.restarted) {
-          entry.restarted = true
-          try {
-            pc.restartIce()
-          } catch {
-            /* Older browsers lack restartIce; the tile already says failed. */
-          }
+        if (state === 'failed') {
+          entry.watchdog = setTimeout(restart, entry.polite ? 2_500 : 0)
+        } else if (state === 'disconnected') {
+          entry.watchdog = setTimeout(restart, DISCONNECT_GRACE_MS + (entry.polite ? 2_500 : 0))
         }
       }
 
@@ -257,6 +320,7 @@ export function useMeshCall(roomId: string | null) {
 
   const teardownPeer = useCallback((peerId: string) => {
     const entry = connections.current.get(peerId)
+    if (entry?.watchdog) clearTimeout(entry.watchdog)
     entry?.pc.close()
     connections.current.delete(peerId)
     setPeers((current) => {
@@ -266,14 +330,19 @@ export function useMeshCall(roomId: string | null) {
     })
   }, [])
 
+  const closeAll = useCallback(() => {
+    for (const entry of connections.current.values()) {
+      if (entry.watchdog) clearTimeout(entry.watchdog)
+      entry.pc.close()
+    }
+    connections.current.clear()
+  }, [])
+
   const leave = useCallback(() => {
     active.current = false
     if (roomId) getSocket().emit('call:leave', { roomId })
 
-    for (const [peerId] of connections.current) {
-      connections.current.get(peerId)?.pc.close()
-    }
-    connections.current.clear()
+    closeAll()
 
     stream.current?.getTracks().forEach((track) => track.stop())
     stream.current = null
@@ -283,7 +352,7 @@ export function useMeshCall(roomId: string | null) {
     setStatus('idle')
     setMuted(false)
     setCameraOff(false)
-  }, [roomId])
+  }, [roomId, closeAll])
 
   /**
    * @param audioOnly Skip the camera entirely rather than requesting it and
@@ -437,9 +506,7 @@ export function useMeshCall(roomId: string | null) {
       leave()
     }
 
-    const onSignal = async ({ from, data }: { from: string; data: unknown }) => {
-      if (!active.current) return
-      const entry = connectionFor(from)
+    const applySignal = async (from: string, entry: Connection, data: unknown) => {
       const { pc } = entry
       const payload = data as { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
 
@@ -473,8 +540,37 @@ export function useMeshCall(roomId: string | null) {
         }
       } catch {
         /* A failed exchange shows up as a failed connection state, which the
-           tile already reports — nothing useful to do here. */
+           recovery above retries and the tile reports. */
       }
+    }
+
+    const onSignal = ({ from, data }: { from: string; data: unknown }) => {
+      if (!active.current) return
+      const entry = connectionFor(from)
+      entry.queue = entry.queue.then(() => applySignal(from, entry, data))
+    }
+
+    /*
+     * The socket came back after a drop — the tunnel restarting, a phone
+     * waking up. The server saw the old connection leave the call, and this
+     * one has a new id, so every peer connection we hold points at a call that
+     * no longer exists. Without this the call just goes quiet while still
+     * looking connected. Start fresh with the same camera and mic.
+     */
+    const onReconnect = () => {
+      if (!active.current || !stream.current) return
+      closeAll()
+      setPeers({})
+      void loadIce().then((config) => {
+        if (!active.current) return
+        ice.current = config.iceServers
+        socket.emit('call:join', { roomId })
+        socket.emit('call:state', {
+          roomId,
+          muted: gameMuteRef.current || userMuteRef.current,
+          cameraOff: (stream.current?.getVideoTracks().length ?? 0) === 0 || cameraRef.current,
+        })
+      })
     }
 
     socket.on('call:peers', onPeers)
@@ -485,6 +581,7 @@ export function useMeshCall(roomId: string | null) {
     socket.on('call:started', onStarted)
     socket.on('call:full', onFull)
     socket.on('call:signal', onSignal)
+    socket.on('connect', onReconnect)
 
     return () => {
       socket.off('call:peers', onPeers)
@@ -495,8 +592,9 @@ export function useMeshCall(roomId: string | null) {
       socket.off('call:started', onStarted)
       socket.off('call:full', onFull)
       socket.off('call:signal', onSignal)
+      socket.off('connect', onReconnect)
     }
-  }, [roomId, connectionFor, teardownPeer, signal, leave])
+  }, [roomId, connectionFor, teardownPeer, signal, leave, closeAll])
 
   /* Leaving the room ends the call — a call outliving the room it belongs to
      would keep the camera light on with nothing on screen to explain it. */
@@ -529,8 +627,6 @@ export function useMeshCall(roomId: string | null) {
 
   // A game restriction is separate from the person's own mute preference.
   // Releasing it (including unmount) cannot unmute someone who muted themselves.
-  const cameraRef = useRef(cameraOff)
-  cameraRef.current = cameraOff
   const setGameMuted = useCallback((locked: boolean) => {
     gameMuteRef.current = locked
     setGameMutedState(locked)
