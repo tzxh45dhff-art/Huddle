@@ -551,7 +551,8 @@ export function useMeshCall(roomId: string | null) {
       })
     }
 
-    const onCount = ({ count }: { count: number }) => {
+    const onCount = ({ roomId: id, count }: { roomId?: string; count: number }) => {
+      if (id && id !== roomId) return
       setOthersOnCall(count)
       /* Nobody left on the call means the prompt is stale — drop it rather
          than invite someone into an empty room. */
@@ -619,7 +620,11 @@ export function useMeshCall(roomId: string | null) {
      * no longer exists. Without this the call just goes quiet while still
      * looking connected. Start fresh with the same camera and mic.
      */
+    /* Ask who is already on the call — on opening, and again after any reconnect. */
+    const peek = () => socket.emit('call:peek', { roomId })
+
     const onReconnect = () => {
+      peek()
       if (!active.current || !stream.current) return
       closeAll()
       setPeers({})
@@ -644,6 +649,7 @@ export function useMeshCall(roomId: string | null) {
     socket.on('call:full', onFull)
     socket.on('call:signal', onSignal)
     socket.on('connect', onReconnect)
+    if (socket.connected) peek()
 
     return () => {
       socket.off('call:peers', onPeers)

@@ -117,6 +117,17 @@ export function attachCallGateway(io: Server) {
       roster(roomId)
     })
 
+    /*
+     * How many are on the call, for a page that has just opened. Counts are
+     * otherwise only pushed when someone joins or leaves, so a page opened
+     * mid-call would offer to "Start" a call that is already going.
+     */
+    socket.on('call:peek', async (raw: unknown) => {
+      const roomId = await may((raw as { roomId?: unknown })?.roomId)
+      if (!roomId) return
+      socket.emit('call:count', { roomId, count: peersIn(io, roomId).length })
+    })
+
     /** Opaque relay: SDP and ICE mean nothing to the server. */
     socket.on('call:signal', async (raw: unknown) => {
       const body = (raw ?? {}) as { roomId?: unknown; to?: unknown; data?: unknown }
