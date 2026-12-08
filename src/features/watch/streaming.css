@@ -25,7 +25,12 @@
   background: #23171b;
 }
 .stream-hero-art, .stream-hero::after { position: absolute; inset: 0; z-index: -1; }
-.stream-hero-art img { object-position: 67% 43%; }
+/* Faces sit in the upper part of a still; a cover wider than the picture keeps them in rather than cropping heads. */
+.stream-hero-art img { object-position: 64% 18%; }
+.stream-hero-art picture { display: contents; }
+@media (max-width: 640px) {
+  .stream-hero-art img { object-position: 50% 12%; }
+}
 .stream-hero::after {
   content: '';
   background: linear-gradient(0deg, var(--stream-base) 0%, #110f1170 36%, transparent 72%),
@@ -266,6 +271,70 @@
 }
 .stream-ranked-card > .stream-poster { z-index: 1; }
 .stream-hero-dots { display: flex; gap: .4rem; margin-top: 1.4rem; }
+/* The featured titles as a swipeable track, one title per screen. */
+.stream-hero.is-carousel { display: block; isolation: auto; min-height: 0; }
+.stream-hero.is-carousel::after { content: none; }
+.stream-hero-track {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.stream-hero-track::-webkit-scrollbar { display: none; }
+.stream-hero-track.is-dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.stream-hero-track.is-dragging * { pointer-events: none; }
+.stream-hero-slide {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: 0 0 100%;
+  align-items: end;
+  min-height: clamp(24rem, 42cqw, 32rem);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.stream-hero-slide::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, var(--stream-base) 0%, #110f1170 36%, transparent 72%),
+    linear-gradient(90deg, #0f0d10 0%, #0f0d10e8 23%, #0f0d1069 57%, #0f0d1020 100%);
+}
+.stream-hero.is-carousel .stream-hero-content { padding-bottom: calc(clamp(2.5rem, 6cqw, 5rem) + 1.4rem); }
+.stream-hero.is-carousel .stream-hero-dots {
+  position: absolute;
+  left: clamp(1.15rem, 5cqw, 4.5rem);
+  bottom: clamp(1.3rem, 4cqw, 3.2rem);
+  z-index: 2;
+  margin: 0;
+}
+.stream-hero-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: none;
+  width: 2.8rem;
+  height: 2.8rem;
+  place-items: center;
+  border: 1px solid #ffffff2e;
+  border-radius: 50%;
+  background: #0f0d10b3;
+  color: #fff8f7;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity .2s ease, background .2s ease;
+}
+.stream-hero-arrow svg { width: 1.3rem; height: 1.3rem; }
+.stream-hero-arrow:hover { background: #4c333d; }
+.stream-hero-arrow.is-left { left: 1rem; }
+.stream-hero-arrow.is-right { right: 1rem; }
+@media (hover: hover) and (pointer: fine) {
+  .stream-hero-arrow { display: grid; }
+  .stream-hero.is-carousel:hover .stream-hero-arrow, .stream-hero-arrow:focus-visible { opacity: 1; }
+  .stream-hero-track { cursor: grab; }
+}
 .stream-hero-dots button { width: .5rem; height: .5rem; padding: 0; border-radius: 999px; background: #ffffff4d; transition: width 240ms ease, background 240ms ease; }
 .stream-hero-dots button[aria-pressed='true'] { width: 1.4rem; background: var(--stream-accent); }
 @media (prefers-reduced-motion: reduce) { .stream-hero-dots button { transition: none; } }

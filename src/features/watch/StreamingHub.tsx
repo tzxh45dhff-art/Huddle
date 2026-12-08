@@ -50,6 +50,163 @@ function TitleCard({ item, rank, onChoose }: { item: StreamTitle; rank?: number;
   )
 }
 
+function HeroSlide({ item, overline, eager, onChoose }: {
+  item: StreamTitle; overline: string; eager: boolean; onChoose: (item: StreamTitle) => void
+}) {
+  return (
+    <div className="stream-hero-slide">
+      {/* Wide screens get the landscape still; a phone, where the cover is taller than it is wide,
+          gets the portrait poster instead of a sliver cut from the middle of the still. */}
+      <div className="stream-hero-art">
+        {item.backdrop && (
+          <picture>
+            {item.poster && <source media="(max-width: 640px)" srcSet={item.poster} />}
+            <img src={item.backdrop} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async"
+              onError={(event) => { event.currentTarget.hidden = true }} />
+          </picture>
+        )}
+      </div>
+      <div className="stream-hero-content">
+        <div className="stream-overline"><span />{overline}</div>
+        <h2>{item.title}</h2>
+        <span className="stream-hero-meta">{yearLine(item)}</span>
+        <p>{item.overview}</p>
+        <div className="stream-hero-actions">
+          <button type="button" className="stream-action" onClick={() => onChoose(item)}><Play aria-hidden fill="currentColor" /> View title</button>
+          <div className="stream-badges">{item.offers.map(offer => <ProviderMark key={offer.provider} provider={offer.provider} />)}</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The featured titles, side by side, one screen each.
+ *
+ * It used to be one slide whose contents were swapped — nothing to swipe, only
+ * dots to tap. Now every title sits in a real horizontal track that snaps a
+ * title at a time: a trackpad or a finger swipes it, a mouse drags it, the
+ * arrows and dots slide to a title, and the rotation moves it the same way.
+ */
+function HeroCarousel({ items, ranked, active, visible, onChoose }: {
+  items: StreamTitle[]; ranked: boolean; active: boolean; visible: boolean; onChoose: (item: StreamTitle) => void
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const count = items.length
+
+  const go = (next: number) => {
+    const el = track.current
+    if (!el) return
+    const target = ((next % count) + count) % count
+    el.scrollTo({ left: target * el.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }
+
+  /* Whichever title the track has come to rest on is the current one — however it got there. */
+  useEffect(() => {
+    const el = track.current
+    if (!el) return
+    let frame = 0
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => setIndex(Math.round(el.scrollLeft / Math.max(1, el.clientWidth))))
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [])
+
+  /* A mouse can grab it too; on letting go it settles on the nearest title. */
+  useEffect(() => {
+    const el = track.current
+    if (!el) return
+    let from: { x: number; left: number } | null = null
+    let dragged = false
+    let settleTimer = 0
+    /* Snapping back on, once a released drag has landed — and never later, in the middle of the next one. */
+    const settle = () => {
+      window.clearTimeout(settleTimer)
+      el.removeEventListener('scrollend', settle)
+      el.classList.remove('is-dragging')
+    }
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0) return
+      window.clearTimeout(settleTimer)
+      el.removeEventListener('scrollend', settle)
+      from = { x: event.clientX, left: el.scrollLeft }
+      dragged = false
+    }
+    const move = (event: PointerEvent) => {
+      if (!from) return
+      const dx = event.clientX - from.x
+      if (!dragged && Math.abs(dx) < 6) return
+      if (!dragged) {
+        dragged = true
+        el.classList.add('is-dragging')
+      }
+      el.scrollLeft = from.left - dx
+    }
+    const up = () => {
+      if (!from) return
+      const start = from
+      from = null
+      if (!dragged) return
+      /* A short, deliberate flick is enough to move on — it needn't cross the halfway line. */
+      const moved = el.scrollLeft - start.left
+      const base = Math.round(start.left / el.clientWidth)
+      go(Math.abs(moved) > el.clientWidth * 0.12 ? base + Math.sign(moved) : base)
+      /* Snapping stays off until that slide lands, or it would pull straight back to where the drag began. */
+      el.addEventListener('scrollend', settle)
+      settleTimer = window.setTimeout(settle, 900)
+    }
+    const swallow = (event: MouseEvent) => {
+      if (!dragged) return
+      dragged = false
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    el.addEventListener('pointerdown', down)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    el.addEventListener('click', swallow, true)
+    return () => {
+      settle()
+      el.removeEventListener('pointerdown', down)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      el.removeEventListener('click', swallow, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` reads the track, which never changes
+  }, [count])
+
+  useEffect(() => {
+    if (count < 2 || paused || !visible || !active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => { if (!document.hidden) go(index + 1) }, 9000)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` reads the track, which never changes
+  }, [count, paused, visible, active, index])
+
+  return (
+    <section className="stream-hero is-carousel" aria-roledescription="carousel" aria-label="Featured streaming titles"
+      onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+      <div className="stream-hero-track" ref={track} data-lenis-prevent>
+        {items.map((item, i) => (
+          <HeroSlide key={item.id} item={item} eager={i < 2} onChoose={onChoose}
+            overline={ranked ? `#${i + 1} in India this week` : 'Featured in India'} />
+        ))}
+      </div>
+      <button type="button" className="stream-hero-arrow is-left" aria-label="Previous featured title" onClick={() => go(index - 1)}><ChevronLeft aria-hidden /></button>
+      <button type="button" className="stream-hero-arrow is-right" aria-label="Next featured title" onClick={() => go(index + 1)}><ChevronRight aria-hidden /></button>
+      <div className="stream-hero-dots" role="group" aria-label="Featured titles">
+        {items.map((item, i) => <button key={item.id} type="button" aria-label={`Feature ${item.title}`} aria-pressed={i === index} onClick={() => go(i)} />)}
+      </div>
+    </section>
+  )
+}
+
 /**
  * A row you can move through with whatever you have.
  *
@@ -193,8 +350,6 @@ export function StreamingHub({ roomId, current, ready, visible }: {
 }) {
   const [page, setPage] = useState<CatalogPage | null>(null)
   const [discover, setDiscover] = useState<DiscoverPage | null>(null)
-  const [heroIndex, setHeroIndex] = useState(0)
-  const [heroPaused, setHeroPaused] = useState(false)
   const [browseError, setBrowseError] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [input, setInput] = useState('')
@@ -333,13 +488,7 @@ export function StreamingHub({ roomId, current, ready, visible }: {
   }).filter(shelf => shelf.titles.length >= (shelf.ranked ? 3 : 4))
   const discovering = shelves.length > 0
   const heroPool = (shelves.find(shelf => shelf.ranked)?.titles ?? browse).filter(item => item.backdrop).slice(0, 6)
-  const hero = heroPool[heroIndex % Math.max(1, heroPool.length)] ?? browse.find(item => item.backdrop) ?? browse[0]
-
-  useEffect(() => {
-    if (heroPool.length < 2 || heroPaused || !visible || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const timer = window.setInterval(() => { if (!document.hidden) setHeroIndex(index => index + 1) }, 9000)
-    return () => window.clearInterval(timer)
-  }, [heroPool.length, heroPaused, visible])
+  const hero = heroPool[0] ?? browse.find(item => item.backdrop) ?? browse[0]
   const roomKey = current?.source === 'external' ? streamKey(current.ref) : null
   const roomProvider = roomKey ? providerOf(roomKey) : null
   const roomOpenUrl = current && roomKey && roomProvider === 'net77' && netMirrorInstalled
@@ -366,9 +515,11 @@ export function StreamingHub({ roomId, current, ready, visible }: {
 
   return (
     <div className="stream-hub">
-      {!query && showOfficialCatalog && (
-        <section className="stream-hero" aria-label="Featured streaming title" onPointerEnter={() => setHeroPaused(true)}
-          onPointerLeave={() => setHeroPaused(false)} onFocus={() => setHeroPaused(true)} onBlur={() => setHeroPaused(false)}>
+      {!query && showOfficialCatalog && heroPool.length > 1 && (
+        <HeroCarousel items={heroPool} ranked={discovering && !!shelves.find(shelf => shelf.ranked)} active={!selected} visible={visible} onChoose={choose} />
+      )}
+      {!query && showOfficialCatalog && heroPool.length <= 1 && (
+        <section className="stream-hero" aria-label="Featured streaming title">
           <div className="stream-hero-art"><Art src={hero?.backdrop ?? '/watch/streaming-marquee.jpg'} eager /></div>
           <div className="stream-hero-content">
             <div className="stream-overline"><span />{hero ? heroPool.includes(hero) && discovering ? `#${heroPool.indexOf(hero) + 1} in India this week` : 'Featured in India' : 'Streaming in India'}</div>
@@ -381,10 +532,6 @@ export function StreamingHub({ roomId, current, ready, visible }: {
                 : <a className="stream-action" href="#stream-search"><Search aria-hidden /> Find a title</a>}
               <div className="stream-badges">{(hero?.offers.map(offer => offer.provider) ?? ['prime', 'hotstar'] as const).map(provider => <ProviderMark key={provider} provider={provider} />)}</div>
             </div>
-            {heroPool.length > 1 && <div className="stream-hero-dots" role="group" aria-label="Featured titles">
-              {heroPool.map((item, index) => <button key={item.id} type="button" aria-label={`Feature ${item.title}`}
-                aria-pressed={item === hero} onClick={() => setHeroIndex(index)} />)}
-            </div>}
           </div>
         </section>
       )}
