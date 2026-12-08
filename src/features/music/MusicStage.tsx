@@ -159,7 +159,7 @@ export function MusicStage({
             <span className="flex min-w-0 items-center gap-2">
               <span className="mr-2 flex items-center gap-2 font-display font-semibold text-chalk"><Music4 size={20} aria-hidden /> Music</span>
               {connected && snapshot && snapshot.listeners.length > 0 && (
-                <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 backdrop-blur-md">
+                <span className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 backdrop-blur-md">
                   <span className="size-1.5 animate-signal-pulse rounded-full bg-emerald-400" />
                   <span className="text-[0.72rem] text-chalk">
                     {snapshot.listeners.length} listening
@@ -313,7 +313,8 @@ export function MusicStage({
                       <SkipForward aria-hidden className="size-4" />
                     </button>
 
-                    <LoopButton className="size-11 sm:size-9" />
+                    {/* In the full player on a narrow phone; here it would squeeze the title to nothing. */}
+                    <LoopButton className="hidden size-9 min-[420px]:grid" />
 
                     {/* Personal, so it never touches the room's playback. */}
                     <label className="hidden items-center gap-2 pl-1 pr-1 lg:flex">

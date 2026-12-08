@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { BAND_COUNT } from '@/features/music/useAudioAnalyser'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,45 @@ function coverCrop(artwork: string): CSSProperties | undefined {
     return { transform: 'scale(1.34)' }
   }
   return undefined
+}
+
+/**
+ * The sharpest cover YouTube has for this video.
+ *
+ * Songs arrive with YouTube's 480×360 thumbnail. Cropped to its middle square
+ * and stretched across a record half a phone wide — at two or three device
+ * pixels per point — that is a blur. The 1280×720 version usually exists; when
+ * it doesn't, YouTube answers with a 120×90 grey placeholder rather than an
+ * error, so the size is checked. Falls back to 640×480, then to what we had.
+ */
+function useSharpCover(artwork: string | null) {
+  const [best, setBest] = useState(artwork)
+  useEffect(() => {
+    setBest(artwork)
+    const match = artwork?.match(/^(https:\/\/i\.ytimg\.com\/vi\/[^/]+\/)(hq|mq|sd)?default\.jpg/)
+    if (!match) return
+    let cancelled = false
+    const tryLoad = (url: string) =>
+      new Promise<boolean>((resolve) => {
+        const image = new Image()
+        image.onload = () => resolve(image.naturalWidth > 200)
+        image.onerror = () => resolve(false)
+        image.src = url
+      })
+    void (async () => {
+      for (const name of ['maxresdefault', 'sddefault']) {
+        const url = `${match[1]}${name}.jpg`
+        if (await tryLoad(url)) {
+          if (!cancelled) setBest(url)
+          return
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [artwork])
+  return best
 }
 
 /**
@@ -49,6 +88,7 @@ export function Vinyl({
   accent: string
   className?: string
 }) {
+  const cover = useSharpCover(artwork)
   const canvas = useRef<HTMLCanvasElement>(null)
   const readRef = useRef(read)
   readRef.current = read
@@ -165,20 +205,24 @@ export function Vinyl({
       <div aria-hidden className="absolute inset-[14%] rounded-full shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]" />
 
       <div
-        className="absolute inset-[14%] overflow-hidden rounded-full bg-[#0b0b0d] will-change-transform"
+        /* No will-change: it pins the picture at whatever size the record had
+           when it was first drawn, so a record that grows in stays blurred. The
+           spin alone keeps it on its own layer, redrawn sharp at its real size. */
+        className="absolute inset-[14%] overflow-hidden rounded-full bg-[#0b0b0d]"
         style={{
           animation: 'music-spin 14s linear infinite',
           animationPlayState: playing ? 'running' : 'paused',
         }}
       >
         {/* The whole face is the cover — the record *is* the album. */}
-        {artwork ? (
+        {cover ? (
           <img
-            src={artwork}
+            src={cover}
             alt=""
             draggable={false}
+            decoding="async"
             className="size-full select-none object-cover"
-            style={coverCrop(artwork)}
+            style={coverCrop(cover)}
           />
         ) : (
           /* No cover: the face stays, in the app's own colours, rather than

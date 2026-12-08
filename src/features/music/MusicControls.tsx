@@ -85,7 +85,7 @@ export function MusicControls({
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
 
   const roundButton =
-    'grid size-10 shrink-0 place-items-center rounded-full border border-white/12 bg-white/[0.06] text-chalk outline-none backdrop-blur-md transition-colors duration-300 hover:border-white/30 hover:bg-white/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:opacity-35'
+    'grid size-9 sm:size-10 shrink-0 place-items-center rounded-full border border-white/12 bg-white/[0.06] text-chalk outline-none backdrop-blur-md transition-colors duration-300 hover:border-white/30 hover:bg-white/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:opacity-35'
 
   return (
     <div className="w-full">
@@ -135,7 +135,8 @@ export function MusicControls({
         </span>
       </div>
 
-      <div className="mt-3 flex items-center gap-2">
+      {/* Tighter on a phone, so the whole row fits inside the margins. */}
+      <div className="mt-3 flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onPrevious}
@@ -151,7 +152,7 @@ export function MusicControls({
           onClick={onPlayPause}
           disabled={disabled}
           aria-label={snapshot.playing ? 'Pause' : 'Play'}
-          className="grid size-12 shrink-0 place-items-center rounded-full bg-chalk text-void outline-none transition-transform duration-300 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-signal disabled:opacity-35"
+          className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-full bg-chalk text-void outline-none transition-transform duration-300 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-signal disabled:opacity-35"
         >
           {snapshot.playing ? (
             <Pause aria-hidden className="size-5 fill-current" />
@@ -170,7 +171,7 @@ export function MusicControls({
           <SkipForward aria-hidden className="size-4" />
         </button>
 
-        <LoopButton className="size-10 border border-white/12" />
+        <LoopButton className="size-9 sm:size-10 border border-white/12" />
 
         <div className="min-w-0 flex-1" />
 

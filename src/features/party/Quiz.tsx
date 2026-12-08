@@ -311,8 +311,8 @@ export function TriviaSetup({
             transition={{ type: 'spring', stiffness: 160, damping: 16 }}
             className="mt-3 px-2 text-white [text-shadow:0_0_40px_rgba(251,191,36,.35)]"
           >
-            <Marker className="block text-[clamp(3.4rem,8vw,6rem)]">Trivia</Marker>
-            <Marker className="block pl-[0.6em] text-[clamp(3.4rem,8vw,6rem)]">Live</Marker>
+            <Marker className="block text-[clamp(2.5rem,11vw,6rem)]">Trivia</Marker>
+            <Marker className="block pl-[0.6em] text-[clamp(2.5rem,11vw,6rem)]">Live</Marker>
           </motion.h2>
           <svg viewBox="0 0 220 14" className="mt-1 w-56 text-amber-400" aria-hidden>
             <motion.path d="M3 9 C 60 2, 140 2, 217 7" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.7 }} />
@@ -399,7 +399,7 @@ export function SongQuizSetup({
         <>
           <Disc spinning className="size-40" />
           <motion.h2 initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0, rotate: -3 }} className="mt-6 px-2 text-white [text-shadow:0_0_40px_rgba(232,121,249,.35)]">
-            <Marker className="block text-[clamp(2.8rem,7vw,4.8rem)]">Guess the song</Marker>
+            <Marker className="block text-[clamp(2.1rem,8.5vw,4.8rem)]">Guess the song</Marker>
           </motion.h2>
           <p className="mt-4 max-w-sm text-[1rem] leading-relaxed text-white/80">One clip. Four believable answers. Music starts on its own—listen closely and lock it in.</p>
         </>
@@ -1209,7 +1209,7 @@ function Podium({ view, selfId, onLeaveTable, onPlayAgain }: { view: QuizView; s
         <span className="text-[1.6rem]" aria-hidden>
           👑
         </span>
-        <Marker className="px-2 text-[clamp(2.6rem,7vw,3.6rem)] text-white [text-shadow:0_0_30px_rgba(251,191,36,.4)]">Game over</Marker>
+        <Marker className="px-2 text-[clamp(2.2rem,9vw,3.6rem)] text-white [text-shadow:0_0_30px_rgba(251,191,36,.4)]">Game over</Marker>
         <div className="mt-8 flex w-full items-end justify-center gap-3">
           {order.map((p, i) => (
             <motion.div

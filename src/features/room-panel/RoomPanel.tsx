@@ -81,7 +81,9 @@ export function RoomPanel({
     <motion.aside
       /* Above the watch stage (135) so it stays usable while watching, below
          the hub's modal drawers (140), which are meant to take over. */
-      className="fixed inset-y-0 right-0 z-[138] flex flex-col border-l border-white/[0.08] bg-void/90 backdrop-blur-xl"
+      /* A phone gets the whole screen: a sliver of the room left showing at the
+         edge only shows half-cut labels, never anything you could use. */
+      className="fixed inset-y-0 right-0 z-[138] flex flex-col border-l border-white/[0.08] bg-void/90 backdrop-blur-xl max-[30rem]:!w-full max-[30rem]:border-l-0"
       /* Full width where it has to cover the room, its own column where there
          is space to sit beside it. Matches the breakpoint the hub uses to
          decide whether to inset at all, so the two can never disagree. */

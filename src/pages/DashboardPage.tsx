@@ -267,7 +267,11 @@ export function DashboardPage() {
   }, [])
   const inset = sideOpen && sideBySide ? panelRem : 0
   /* Mirrors MusicDock's own rule for showing itself on the hub. */
-  const musicDockShown = musicLoaded && activity !== 'music' && activity !== 'watch' && !fightActive && !leftMusic
+  /* On a phone an activity is the whole screen, and its own controls sit at the
+     bottom — Mafia's Deal, Wordle's keyboard. The dock floating over them hid
+     exactly those, so there it waits on the hub; the music keeps playing. */
+  const phone = useMediaQuery('(max-width: 640px)')
+  const musicDockShown = musicLoaded && activity !== 'music' && activity !== 'watch' && !fightActive && !leftMusic && !(phone && activity !== null)
 
   /*
    * Presence follows the room you are *standing in*, not every room you belong
@@ -851,7 +855,7 @@ export function DashboardPage() {
       <MusicLoaded onChange={setMusicLoaded} />
       {activeRoom && (
         <MusicDock
-          visible={activity !== 'music' && activity !== 'watch' && !fightActive && !leftMusic}
+          visible={activity !== 'music' && activity !== 'watch' && !fightActive && !leftMusic && !(phone && activity !== null)}
           onOpen={(from) => {
             setMusicOrigin(from ?? null)
             setActivity('music')
