@@ -11,6 +11,7 @@ import { usePet } from '@/features/pet/usePet'
 import type { Pet } from '@/features/pet/types'
 import { petCue, petWatching, usePetCues, usePetScene, type PetCue } from '@/features/pet/petCues'
 import { PetSuggestion } from '@/features/pet/PetSuggestion'
+import { useDodge } from '@/features/pet/useDodge'
 import type { PetSuggestion as Suggestion, SuggestAction, SuggestMoment } from '@/features/pet/usePet'
 import type { ChatMessage } from '@/features/room-panel/useChat'
 import { cn } from '@/lib/utils'
@@ -206,12 +207,16 @@ export function PetCorner({
   }
   /* Where it sits right now: being carried, put somewhere, or its usual spot. */
   const saved = placed[where]
+  /* In an activity, its usual corner gives way to whatever button lands under it; a spot you chose is yours. */
+  const { spot: dodge, crowded } = useDodge(companionBox, !!spot && !saved && !live, `${where}:${tucked ? 'tucked' : 'out'}`)
   const position: React.CSSProperties | undefined = live
     ? { position: 'fixed', left: live.left, top: live.top, right: 'auto', bottom: 'auto' }
     : saved
       ? /* Kept on screen if the window has shrunk since. */
         { position: 'fixed', left: `min(${saved.x * 100}vw, calc(100vw - ${activity ? 7.5 : 12}rem))`, top: `min(${saved.y * 100}vh, calc(100vh - ${activity ? 9 : 14}rem))`, right: 'auto', bottom: 'auto' }
       : undefined
+  const companionPosition: React.CSSProperties | undefined =
+    position ?? (activity && dodge ? { position: 'fixed', left: dodge.left, top: dodge.top, right: 'auto', bottom: 'auto' } : undefined)
 
   /*
    * Suggestions, in its own words (written by the model on the server).
@@ -403,15 +408,18 @@ export function PetCorner({
               exit={{ opacity: 0, x: -24 }}
               transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
               ref={companionBox}
-              style={position}
+              style={companionPosition}
+              /* Glides between spots when it steps aside; follows the finger exactly while carried. */
+              layout={live ? false : 'position'}
               className={cn('fixed z-[136] flex flex-col items-center', spot)}
             >
-              {tucked ? (
+              {tucked || crowded ? (
                 <button
                   type="button"
-                  onClick={() => tuck(false)}
-                  aria-label={`Bring ${pets.pet.name} back`}
-                  title={`Bring ${pets.pet.name} back`}
+                  /* Made small by a crowded screen, not by you: tapping it opens the pet rather than unfolding it onto the buttons. */
+                  onClick={() => (tucked ? tuck(false) : setOpen(true))}
+                  aria-label={tucked ? `Bring ${pets.pet.name} back` : `Open ${pets.pet.name}`}
+                  title={tucked ? `Bring ${pets.pet.name} back` : `${pets.pet.name} made room — tap to open`}
                   className="glass-pill-ink grid size-11 place-items-center rounded-full text-[1.3rem] outline-none transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-signal"
                 >
                   {FACE[pets.pet.species]}
