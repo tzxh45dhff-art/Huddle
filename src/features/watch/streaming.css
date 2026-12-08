@@ -165,6 +165,36 @@
   scrollbar-color: #58454c transparent;
 }
 .stream-rail > *, .stream-resume-rail > * { scroll-snap-align: start; }
+/* Rows: dragged with a mouse, a scrollbar you can find, arrows on the edges. */
+.stream-rail-wrap { position: relative; }
+.stream-rail.is-dragging, .stream-resume-rail.is-dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.stream-rail.is-dragging *, .stream-resume-rail.is-dragging * { pointer-events: none; }
+.stream-rail-arrow {
+  position: absolute;
+  top: 0;
+  bottom: 1.2rem;
+  z-index: 3;
+  display: none;
+  width: 3.2rem;
+  place-items: center;
+  border: 0;
+  color: #fff8f7;
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+.stream-rail-arrow svg { width: 2.1rem; height: 2.1rem; filter: drop-shadow(0 2px 6px #000c); transition: transform .2s ease; }
+.stream-rail-arrow:hover svg { transform: scale(1.18); }
+.stream-rail-arrow.is-left { left: -.35rem; border-radius: .55rem 0 0 .55rem; background: linear-gradient(90deg, #0d0a0ce6, #0d0a0c00); }
+.stream-rail-arrow.is-right { right: -.35rem; border-radius: 0 .55rem .55rem 0; background: linear-gradient(270deg, #0d0a0ce6, #0d0a0c00); }
+.stream-rail-arrow[data-hidden='true'] { visibility: hidden; }
+.stream-arrows button:disabled { opacity: .35; cursor: default; }
+.stream-arrows button:disabled:hover { background: #171317e8; }
+@media (hover: hover) and (pointer: fine) {
+  .stream-rail-arrow { display: grid; }
+  .stream-rail-wrap:hover .stream-rail-arrow { opacity: 1; }
+  .stream-rail, .stream-resume-rail { cursor: grab; }
+  .stream-rail-wrap:hover .stream-rail, .stream-rail-wrap:hover .stream-resume-rail { scrollbar-color: #8a6b75 transparent; }
+}
 .stream-grid, .stream-skeleton { grid-template-columns: repeat(auto-fill, minmax(clamp(8rem, 14cqw, 11rem), 1fr)); }
 .stream-title-card {
   display: block;

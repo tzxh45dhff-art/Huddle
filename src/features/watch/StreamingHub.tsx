@@ -50,26 +50,107 @@ function TitleCard({ item, rank, onChoose }: { item: StreamTitle; rank?: number;
   )
 }
 
-function Shelf({ label, items, ranked = false, onChoose }: {
-  label: string; items: StreamTitle[]; ranked?: boolean; onChoose: (item: StreamTitle) => void
-}) {
+/**
+ * A row you can move through with whatever you have.
+ *
+ * A trackpad or a finger already scrolls a row sideways. A plain mouse wheel
+ * only goes up and down, and the row's scrollbar is thin enough to miss — so
+ * with a mouse the shelves looked fixed. Here a mouse can also grab a row and
+ * drag it, and the arrows know when there is nothing more on their side.
+ */
+function useRail(ready: boolean) {
   const rail = useRef<HTMLDivElement>(null)
-  if (!items.length) return null
+  const [ends, setEnds] = useState({ start: true, end: false })
+
+  useEffect(() => {
+    const el = rail.current
+    if (!el) return
+    /* A row rests a few pixels in, snapped to its first cover's padding; that is still the start. */
+    const measure = () => setEnds({ start: el.scrollLeft <= 12, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 12 })
+    measure()
+    el.addEventListener('scroll', measure, { passive: true })
+    const resize = new ResizeObserver(measure)
+    resize.observe(el)
+
+    /* Drag with a mouse. Touch and pens scroll natively; this is only for the pointer that can't. */
+    let from: { x: number; left: number } | null = null
+    let dragged = false
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0 || el.scrollWidth <= el.clientWidth) return
+      from = { x: event.clientX, left: el.scrollLeft }
+      dragged = false
+    }
+    const move = (event: PointerEvent) => {
+      if (!from) return
+      const dx = event.clientX - from.x
+      if (!dragged && Math.abs(dx) < 6) return
+      if (!dragged) {
+        dragged = true
+        el.classList.add('is-dragging')
+      }
+      el.scrollLeft = from.left - dx
+    }
+    const up = () => {
+      from = null
+      el.classList.remove('is-dragging')
+    }
+    /* A drag that ends on a cover is not a click on it. */
+    const swallow = (event: MouseEvent) => {
+      if (!dragged) return
+      dragged = false
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    el.addEventListener('pointerdown', down)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    el.addEventListener('click', swallow, true)
+    return () => {
+      el.removeEventListener('scroll', measure)
+      resize.disconnect()
+      el.removeEventListener('pointerdown', down)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      el.removeEventListener('click', swallow, true)
+    }
+    /* A shelf renders nothing until it has titles, so the row may not exist on the first pass. */
+  }, [ready])
+
   const move = (direction: number) => rail.current?.scrollBy({
     left: direction * (rail.current.clientWidth * 0.8),
     behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
   })
+  return { rail, ends, move }
+}
+
+function RailArrows({ ends, move }: { ends: { start: boolean; end: boolean }; move: (direction: number) => void }) {
+  return (
+    <>
+      <button type="button" className="stream-rail-arrow is-left" data-hidden={ends.start} tabIndex={-1} aria-hidden onClick={() => move(-1)}><ChevronLeft /></button>
+      <button type="button" className="stream-rail-arrow is-right" data-hidden={ends.end} tabIndex={-1} aria-hidden onClick={() => move(1)}><ChevronRight /></button>
+    </>
+  )
+}
+
+function Shelf({ label, items, ranked = false, onChoose }: {
+  label: string; items: StreamTitle[]; ranked?: boolean; onChoose: (item: StreamTitle) => void
+}) {
+  const { rail, ends, move } = useRail(items.length > 0)
+  if (!items.length) return null
   return (
     <section className="stream-shelf" aria-label={label}>
       <div className="stream-heading">
         <h2>{label}</h2>
         <div className="stream-arrows">
-          <button type="button" aria-label={`Previous ${label.toLowerCase()} titles`} onClick={() => move(-1)}><ChevronLeft aria-hidden /></button>
-          <button type="button" aria-label={`More ${label.toLowerCase()} titles`} onClick={() => move(1)}><ChevronRight aria-hidden /></button>
+          <button type="button" aria-label={`Previous ${label.toLowerCase()} titles`} disabled={ends.start} onClick={() => move(-1)}><ChevronLeft aria-hidden /></button>
+          <button type="button" aria-label={`More ${label.toLowerCase()} titles`} disabled={ends.end} onClick={() => move(1)}><ChevronRight aria-hidden /></button>
         </div>
       </div>
-      <div className={ranked ? 'stream-rail stream-ranked-rail' : 'stream-rail'} ref={rail} data-lenis-prevent>
-        {items.map((item, index) => <TitleCard key={item.id} item={item} rank={ranked ? index + 1 : undefined} onChoose={onChoose} />)}
+      <div className="stream-rail-wrap">
+        <div className={ranked ? 'stream-rail stream-ranked-rail' : 'stream-rail'} ref={rail} data-lenis-prevent>
+          {items.map((item, index) => <TitleCard key={item.id} item={item} rank={ranked ? index + 1 : undefined} onChoose={onChoose} />)}
+        </div>
+        <RailArrows ends={ends} move={move} />
       </div>
     </section>
   )
@@ -78,13 +159,15 @@ function Shelf({ label, items, ranked = false, onChoose }: {
 function ResumeRow({ room, items, busy, installed, onResume }: {
   room: boolean; items: Checkpoint[]; busy: boolean; installed: boolean; onResume: (item: Checkpoint) => void
 }) {
+  const { rail, ends, move } = useRail(items.length > 0)
   if (!items.length) return null
   return (
     <section className="stream-shelf" aria-label={room ? 'Resume with the room' : 'Continue watching'}>
       <div className="stream-heading">
         <h2>{room ? <Users aria-hidden /> : <History aria-hidden />}{room ? 'Resume with the room' : 'Continue watching'}</h2>
       </div>
-      <div className="stream-resume-rail" data-lenis-prevent>
+      <div className="stream-rail-wrap">
+      <div className="stream-resume-rail" ref={rail} data-lenis-prevent>
         {items.map(item => {
           const content = <>
             <span className="stream-resume-art"><Play size={20} fill="currentColor" aria-hidden /><Art src={item.thumbnail} /></span>
@@ -98,6 +181,8 @@ function ResumeRow({ room, items, busy, installed, onResume }: {
             ? <button type="button" disabled={busy} className="stream-resume-card" key={item.mediaKey} onClick={() => onResume(item)}>{content}</button>
             : <a className="stream-resume-card" key={item.mediaKey} href={item.ref} target="_blank" rel="noopener noreferrer">{content}</a>
         })}
+      </div>
+      <RailArrows ends={ends} move={move} />
       </div>
     </section>
   )
