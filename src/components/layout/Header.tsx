@@ -157,7 +157,7 @@ export function Header() {
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
           {user ? (
             <>
-              {pathname !== '/dashboard' && (
+              {!pathname.startsWith('/dashboard') && (
                 <Button asChild variant="ghost" size="sm" flat className="hidden sm:inline-flex">
                   <Link to="/dashboard">Dashboard</Link>
                 </Button>

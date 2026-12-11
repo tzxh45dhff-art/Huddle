@@ -10,6 +10,7 @@ import { RequireAuth } from '@/pages/RequireAuth'
 import { useLiquidPointer } from '@/hooks/useLiquidPointer'
 import { useSmoothScroll } from '@/hooks/useSmoothScroll'
 import { lazyChunk } from '@/lib/lazyChunk'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 
 /*
  * The hub is the whole app — the 3D room, every activity — and a visitor
@@ -30,7 +31,7 @@ export default function App() {
    * an animating surface nobody can see — and it would have to share frames
    * with the hub's own canvas and particle field.
    */
-  const onHub = pathname === '/dashboard'
+  const onHub = pathname.startsWith('/dashboard')
 
   /* Smooth scrolling is for the pages that scroll. The hub is a fixed screen,
      and an animation loop running every frame behind it — for nothing — is
@@ -102,15 +103,17 @@ export default function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/signin" element={<SignInPage />} />
         <Route path="/signup" element={<SignUpPage />} />
-        <Route
-          path="/dashboard"
-          element={
-            <RequireAuth>
-              <DashboardPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="*" element={<LandingPage />} />
+        {/* Protected: everything nested here needs a signed-in user. */}
+        <Route element={<RequireAuth />}>
+          {/* Nested and dynamic: the room and the open activity are part of the address.
+              One page draws all three, so moving between them keeps the room connected. */}
+          <Route path="/dashboard" element={<DashboardPage />}>
+            <Route path=":roomId" element={null}>
+              <Route path=":activity" element={null} />
+            </Route>
+          </Route>
+        </Route>
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
       </Suspense>
       </ErrorBoundary>

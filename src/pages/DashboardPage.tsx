@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { dashboardPath } from '@/lib/routes'
 
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -87,7 +88,10 @@ export function DashboardPage() {
    * screen, not a place, and putting it in history would mean back-button
    * presses spent dismissing a drawer.
    */
-  const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  /* The room and the activity come from the path: /dashboard/:roomId/:activity */
+  const { roomId, activity: activityParam } = useParams()
+  const [params] = useSearchParams()
   const [panel, setPanel] = useState<Panel | null>(null)
   const [sideOpen, setSideOpen] = useState(false)
   /** Where the music page should open from — the box of whatever summoned it. */
@@ -98,10 +102,9 @@ export function DashboardPage() {
   const [gamesOrigin, setGamesOrigin] = useState<DOMRect | null>(null)
   const [studyOrigin, setStudyOrigin] = useState<DOMRect | null>(null)
 
-  const activeRoomId = params.get('room')
-  /* Validated rather than cast — `?activity=` is user-editable, and an
+  const activeRoomId = roomId ?? null
+  /* Validated rather than cast — the address is user-editable, and an
      unknown id would otherwise be handed straight to `findActivity`. */
-  const activityParam = params.get('activity')
   const activity = ACTIVITIES.some((entry) => entry.id === activityParam)
     ? (activityParam as ActivityId)
     : null
@@ -122,53 +125,16 @@ export function DashboardPage() {
   }, [activity])
 
   /*
-   * Entering, switching, or leaving a room — in one URL write.
+   * Entering, switching, or leaving a room — one navigation.
    *
-   * It has to be one write. These setters go through `setSearchParams`, whose
-   * updater reads the *committed* location, and React batches everything in a
-   * click handler before committing any of it. So two calls in the same
-   * handler both start from the same "before" state and the second silently
-   * discards the first — which is exactly what happened when picking a room
-   * set `?room=` and then cleared the activity: the room never landed and
-   * clicking a room appeared to do nothing at all.
-   *
-   * Clearing the activity belongs here regardless. An activity only means
-   * something inside a room, so arriving in one starts you in the room itself
-   * rather than in whatever the last room happened to have open.
+   * An activity only means something inside a room, so arriving in one starts
+   * you in the room itself rather than in whatever the last room had open.
    */
-  const setActiveRoomId = useCallback(
-    (id: string | null) => {
-      setParams(
-        (previous) => {
-          const next = new URLSearchParams(previous)
-          if (id) next.set('room', id)
-          else next.delete('room')
-          next.delete('activity')
-          next.delete('game')
-          next.delete('fightRoom')
-          return next
-        },
-        { replace: false },
-      )
-    },
-    [setParams],
-  )
+  const setActiveRoomId = useCallback((id: string | null) => navigate(dashboardPath(id)), [navigate])
 
   const setActivity = useCallback(
-    (id: ActivityId | null) => {
-      setParams(
-        (previous) => {
-          const next = new URLSearchParams(previous)
-          if (id) next.set('activity', id)
-          else next.delete('activity')
-          next.delete('game')
-          next.delete('fightRoom')
-          return next
-        },
-        { replace: false },
-      )
-    },
-    [setParams],
+    (id: ActivityId | null) => navigate(dashboardPath(activeRoomId, id)),
+    [navigate, activeRoomId],
   )
 
   /*
