@@ -101,7 +101,7 @@ export function SubjectBar({
 
   return (
     <div data-lenis-prevent className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-      <BookOpen aria-hidden className="size-4 shrink-0 text-[var(--study-faint)]" />
+      <BookOpen aria-hidden className="hidden size-4 shrink-0 text-[var(--study-faint)] sm:block" />
 
       {subjects === null ? (
         <span className="text-[0.78rem] text-[var(--study-faint)]">Loading…</span>
@@ -121,7 +121,8 @@ export function SubjectBar({
                   : 'text-[var(--study-soft)] hover:bg-[var(--study-card)] hover:text-[var(--study-text)]',
               )}
             >
-              <span className="whitespace-nowrap">{subject.name}</span>
+              {/* A long name ends in … rather than being sliced off by the buttons beside it. */}
+              <span className="max-w-[28vw] truncate sm:max-w-[18rem]" title={subject.name}>{subject.name}</span>
               {subject.code && (
                 <span className="whitespace-nowrap text-[0.68rem] text-[var(--study-faint)]">
                   {subject.code}
@@ -146,7 +147,8 @@ export function SubjectBar({
         type="button"
         onClick={() => setAdding(true)}
         aria-label="Add a subject"
-        className="grid size-7 shrink-0 place-items-center rounded-full text-[var(--study-faint)] outline-none transition-colors hover:bg-[var(--study-card)] hover:text-[var(--study-text)]"
+        /* Stays in view however many subjects the row has to scroll through. */
+        className="sticky right-0 grid size-7 shrink-0 place-items-center rounded-full bg-[var(--study-bg)] text-[var(--study-faint)] outline-none transition-colors hover:bg-[var(--study-card)] hover:text-[var(--study-text)]"
       >
         <Plus aria-hidden className="size-4" />
       </button>
