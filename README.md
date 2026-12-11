@@ -140,12 +140,39 @@ A browser Maps key is visible to the browser by design, so apply API and referre
 - **Study and coding:** study tools use configured AI services; Python and JavaScript can run in the browser, while other languages can use the configured judge.
 - **Calls:** WebRTC carries media; the room socket handles signalling, with an optional TURN relay for difficult network paths.
 
+## Pages and routes
+
+| Address | What it shows |
+| --- | --- |
+| `/` | Landing page |
+| `/signin`, `/signup` | Sign in and create an account |
+| `/dashboard` | The hub (signed-in only) |
+| `/dashboard/:roomId` | Inside a room |
+| `/dashboard/:roomId/:activity` | A room with `watch`, `music`, `games` or `study` open |
+| anything else | 404 page |
+
+The dashboard routes are nested inside a protected layout route (`RequireAuth`), and the room and activity are dynamic parts of the address.
+
+## Testing
+
+```bash
+npm test                    # front end: Jest + React Testing Library
+npm --prefix server test    # back end: Node's test runner
+```
+
+- **Unit:** form validation, address building.
+- **Component and UI:** the sign-in form and the number picker, driven by typing and clicking.
+- **Integration:** the router, the sign-in guard and the dynamic routes together; the API client's success and failure paths.
+- **Server:** game rules, sockets, rate limits, uploads and more.
+
 ## Project map
 
 ```text
 src/features/         React features: rooms, games, watch, music, study, and more
 src/components/       Shared interface components
-src/lib/              API, socket, configuration, and shared helpers
+src/lib/              API, socket, routes, configuration, and shared helpers
+src/pages/            One component per route
+tests/                Front-end tests
 server/src/games/     Party-game rules and Pen Fight physics
 server/src/sockets/   Realtime room and feature gateways
 server/src/services/  Media, AI, judge, storage, and room services
@@ -163,6 +190,8 @@ Assets can be placed in `src/assets/characters`, `scenes`, `models`, `landing`, 
 | `npm run dev` | Run the frontend only. |
 | `npm run build` | Typecheck and build the frontend. |
 | `npm run lint` | Run Oxlint. |
+| `npm test` | Run the front-end tests. |
+| `npm run size` | Check the first-load size budget after a build. |
 | `npx tsc --noEmit -p server` | Typecheck the server. |
 | `npm --prefix server test` | Run the server test suite. |
 | `npm run db:studio` | Open Prisma Studio. |
