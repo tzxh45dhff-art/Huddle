@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
-import { readFile, writeFile, mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { deletePrefix, publicUrl, r2Enabled, uploadDirectory } from './r2.service.js'
 import { extractPoster, extractSubtitles, probe, toHls } from './transcode.service.js'
-import { UPLOAD_DIR } from './upload.service.js'
+import { UPLOAD_DIR, UPLOAD_ROUTE } from './upload.service.js'
 
 /**
  * Getting a film from the uploads folder onto the CDN.
@@ -57,6 +57,15 @@ export async function readPublished(): Promise<PublishedIndex> {
   }
 }
 
+/** A film packaged onto this machine, not onto the CDN. */
+const isLocal = (entry: Pick<PublishedEntry, 'url'>) => entry.url.startsWith(`${UPLOAD_ROUTE}/hls/`)
+
+/** Where a local entry's segments live, or null if its prefix is not one of ours. */
+function localDir(keyPrefix: string) {
+  if (!/^hls\/[a-z0-9-]+$/.test(keyPrefix)) return null
+  return path.join(UPLOAD_DIR, keyPrefix)
+}
+
 async function record(entry: PublishedEntry) {
   const index = await readPublished()
   index[entry.file] = entry
@@ -79,7 +88,14 @@ export async function unpublish(file: string) {
   const entry = index[file]
   if (!entry) return { removed: 0, wasPublished: false }
 
-  const removed = r2Enabled() ? await deletePrefix(entry.keyPrefix) : 0
+  let removed = 0
+  if (isLocal(entry)) {
+    /* Published onto this machine: the segments are a folder under uploads. */
+    const dir = localDir(entry.keyPrefix)
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  } else if (r2Enabled()) {
+    removed = await deletePrefix(entry.keyPrefix)
+  }
 
   delete index[file]
   await writeFile(indexPath(), JSON.stringify(index, null, 2))
@@ -102,7 +118,7 @@ export async function publishedFor(file: string) {
  * describing the old ones.
  */
 export async function subtitlesForRef(ref: string) {
-  if (!ref.startsWith('http')) return []
+  if (!ref.startsWith('http') && !ref.startsWith(`${UPLOAD_ROUTE}/hls/`)) return []
   const index = await readPublished()
   for (const entry of Object.values(index)) {
     if (entry.url === ref) return entry.subtitles ?? []
@@ -166,7 +182,10 @@ export function publishInBackground(file: string) {
   if (inFlight.has(file)) return
   inFlight.add(file)
 
-  void publish(file)
+  /* Without a bucket the film is still repackaged — onto this machine. A raw
+     MP4 is one fixed bitrate: a viewer whose line can't carry it just stalls.
+     The ladder lets the player step down to what their connection can hold. */
+  void (r2Enabled() ? publish(file) : publishLocal(file))
     .then((entry) => {
       console.log(`  published ${file} -> ${entry.url}`)
       for (const listener of listeners) listener(file, entry)
@@ -274,5 +293,67 @@ export async function publish(
     /* Thousands of segments and a full copy of the film's bytes. Leaving this
        behind fills the disk after a handful of publishes. */
     await rm(work, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+
+/**
+ * Package a film into an HLS ladder served from this machine.
+ *
+ * What a room gets when there is no CDN. The original file is one fixed
+ * bitrate, so on a home upload line behind a tunnel, anyone whose connection
+ * cannot sustain it buffers — and buffering is what a room feels as "it keeps
+ * stopping". With the ladder the player measures its own line and drops to a
+ * lighter copy instead of stopping, which is the fix for the cause rather
+ * than a longer buffer for the symptom.
+ *
+ * Written under the uploads folder in its own directory, which the library
+ * listing skips (it only lists files), and served by the same static route.
+ */
+export async function publishLocal(file: string): Promise<PublishedEntry> {
+  const source = path.join(UPLOAD_DIR, file)
+  const info = await stat(source).catch(() => null)
+  if (!info?.isFile()) throw new Error(`No such file in the uploads folder: ${file}`)
+
+  const probed = await probe(source)
+  const keyPrefix = keyPrefixFor(file, info.size)
+  const dir = localDir(keyPrefix)
+  if (!dir) throw new Error('Could not make a safe folder name for this film')
+
+  /* Packaged beside its final home, then moved into place: a viewer must never
+     be handed a playlist whose segments are still being written. */
+  const work = `${dir}.partial`
+  await rm(work, { recursive: true, force: true })
+  await mkdir(work, { recursive: true })
+  try {
+    await toHls(source, work)
+    const written = await extractSubtitles(source, work, probed.subtitles)
+    const posterFile = 'poster.jpg'
+    const hasPoster = await extractPoster(source, path.join(work, posterFile), probed.durationSeconds)
+      .then(() => true)
+      .catch(() => false)
+
+    await rm(dir, { recursive: true, force: true })
+    await rename(work, dir)
+
+    const base = `${UPLOAD_ROUTE}/${keyPrefix}`
+    const entry: PublishedEntry = {
+      file,
+      keyPrefix,
+      url: `${base}/master.m3u8`,
+      durationSeconds: Math.round(probed.durationSeconds),
+      width: probed.width,
+      height: probed.height,
+      audio: probed.audio.map((track) => ({ language: track.language, label: track.label })),
+      subtitles: written.map((track) => ({ language: track.language, label: track.label, url: `${base}/${track.file}` })),
+      thumbnail: hasPoster ? `${base}/${posterFile}` : null,
+      segmentCount: 0,
+      publishedAt: Date.now(),
+    }
+    await record(entry)
+    return entry
+  } catch (cause) {
+    await rm(work, { recursive: true, force: true }).catch(() => undefined)
+    throw cause
   }
 }

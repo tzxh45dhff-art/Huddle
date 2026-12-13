@@ -19,8 +19,10 @@ import { UPLOAD_DIR, UPLOAD_ROUTE } from './services/upload.service.js'
  * browser is concerned.
  */
 const MEDIA = /\.(mp4|webm|ogg|ogv|mov|m4v|mp3|m4a|aac|oga|opus|wav|flac)$/i
+/* A film packaged onto this machine: playlist, segments, captions, poster. */
+const HLS = /^\/hls\/[a-z0-9-]+\/(?:[a-z0-9]+\/)?[A-Za-z0-9_.-]+\.(m3u8|m4s|mp4|vtt|jpg)$/
 const onlyMedia: express.RequestHandler = (req, res, next) => {
-  if (MEDIA.test(req.path)) return next()
+  if (MEDIA.test(req.path) || HLS.test(req.path)) return next()
   res.status(404).end()
 }
 /* A file is what its name says it is — never sniffed into something that runs. */
