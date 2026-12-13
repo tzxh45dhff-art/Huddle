@@ -345,11 +345,25 @@ export function useMeshCall(roomId: string | null) {
       const restart = () => {
         if (pc.connectionState === 'connected' || pc.signalingState === 'closed' || entry.restarts >= MAX_RESTARTS) return
         entry.restarts += 1
-        try {
-          pc.restartIce()
-        } catch {
-          /* Older browsers lack restartIce; the tile already says failed. */
-        }
+        /*
+         * Fresh relay credentials first. A peer connection keeps the ICE
+         * servers it was built with, and relay passwords expire — so a call
+         * that has run a while would restart with a dead password and fail
+         * again. `setConfiguration` swaps in the current ones before the
+         * restart.
+         */
+        void loadIce().then((config) => {
+          try {
+            pc.setConfiguration({ ...pc.getConfiguration(), iceServers: config.iceServers })
+          } catch {
+            /* Cannot reconfigure this connection: the old servers stand. */
+          }
+          try {
+            pc.restartIce()
+          } catch {
+            /* Older browsers lack restartIce; the tile already says failed. */
+          }
+        })
       }
 
       pc.onconnectionstatechange = () => {
