@@ -748,7 +748,7 @@ export function WatchStage({
                     onRate={(rate) => send('watch:control', { action: 'rate', rate })}
                     onSkip={skip}
                     onToggleFullscreen={toggleFullscreen}
-                    disabled={!connected}
+                    disabled={!connected || item.preparing === true}
                     markers={fun.moments.map((m) => ({
                       id: m.id,
                       position: m.position,
@@ -764,7 +764,7 @@ export function WatchStage({
                 <div>
                   <p>
                     {item.source === 'youtube' ? 'YouTube' : item.source === 'file' ? 'Server video' : 'Synced countdown'}
-                    {' · '}{snapshot?.playing ? 'Watching together' : 'Paused in the room'}
+                    {' · '}{item.preparing ? 'Getting it ready' : snapshot?.playing ? 'Watching together' : 'Paused in the room'}
                   </p>
                   <h1 ref={playerTitle} tabIndex={-1}>{item.title}</h1>
                 </div>

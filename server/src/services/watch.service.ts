@@ -275,7 +275,7 @@ export function apply(
       state.position = control.action === 'load' ? clampPosition(state, control.position ?? 0) : 0
       /* A queue advance keeps rolling; an explicit load starts playing too,
          because choosing something is the intent to watch it. */
-      state.playing = state.item !== null
+      state.playing = state.item !== null && !state.item.preparing
       state.at = now
       break
     }
@@ -325,7 +325,11 @@ export function apply(
       state.at = now
       /* A film that was held back starts from its beginning the moment it is ready,
          not however far the room's clock ran while nobody could see anything. */
-      if (state.item.preparing) state.position = 0
+      const wasWaiting = state.item.preparing === true
+      if (wasWaiting) {
+        state.position = 0
+        state.playing = true
+      }
       state.item = { ...state.item, ref: control.ref, subtitles: control.subtitles, preparing: false }
       break
     }

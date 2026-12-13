@@ -24,7 +24,7 @@ test('a film still being packaged cannot be played, paused or scrubbed', () => {
   const after = watch.snapshot(room)
   assert.equal(after.position, before.position)
   assert.equal(after.rate, before.rate)
-  assert.equal(after.playing, true)
+  assert.equal(after.playing, false, 'the room clock stands still while there is nothing to watch')
   watch.dropRoom(room)
 })
 
@@ -36,6 +36,7 @@ test('when packaging finishes the film starts from the beginning on the new copy
   assert.equal(state.item?.preparing, false)
   assert.equal(state.item?.ref, 'https://cdn.example/master.m3u8')
   assert.ok(state.position < 0.5, 'does not jump ahead by however long the room waited')
+  assert.equal(state.playing, true, 'starts by itself once it is ready')
   watch.dropRoom(room)
 })
 
