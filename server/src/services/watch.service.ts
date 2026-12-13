@@ -204,9 +204,25 @@ export function removeViewer(roomId: string, socketId: string) {
   const state = sessions.get(roomId)
   if (!state) return 0
 
+  const leaver = state.viewers.get(socketId)
   state.viewers.delete(socketId)
   const remaining = distinctViewers(state)
-  if (remaining === 0) park(state)
+  if (remaining === 0) {
+    park(state)
+  } else if (leaver && state.playing) {
+    /*
+     * Somebody walked out while the others are still here.
+     *
+     * The film stops for everyone, at the spot it had reached, and whoever is
+     * left can press play when they are ready — the person who left should
+     * not have the room carry on watching without them, and then come back to
+     * find it ten minutes ahead. A new sequence number, because the people
+     * still here ignore a snapshot that doesn't advance it.
+     */
+    park(state)
+    state.seq += 1
+    state.by = { id: leaver.userId, name: leaver.name, action: 'pause' }
+  }
 
   return remaining
 }

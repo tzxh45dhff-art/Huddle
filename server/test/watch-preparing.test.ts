@@ -49,3 +49,23 @@ test('choosing not to wait releases the original upload from the start', () => {
   assert.equal(state.playing, true)
   watch.dropRoom(room)
 })
+
+test('when one person leaves, the film pauses for the others, who can carry on', async () => {
+  const room = 'leave-pauses'
+  watch.addViewer(room, 'sock-a', 'a', 'Asha')
+  watch.addViewer(room, 'sock-b', 'b', 'Bram')
+  watch.apply(room, user, { action: 'load', item: { ...film(false), duration: 600 } })
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  const before = watch.snapshot(room)
+
+  assert.equal(watch.removeViewer(room, 'sock-a'), 1)
+  const after = watch.snapshot(room)
+  assert.equal(after.playing, false)
+  assert.ok(after.position >= 1, 'stopped where it had got to, not back at the start')
+  assert.ok(after.seq > before.seq, 'the people still here will accept it')
+  assert.deepEqual(after.by, { id: 'a', name: 'Asha', action: 'pause' })
+
+  const resumed = watch.apply(room, { id: 'b', name: 'Bram' }, { action: 'play' })
+  assert.equal(resumed.playing, true)
+  watch.dropRoom(room)
+})
