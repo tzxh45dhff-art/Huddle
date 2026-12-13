@@ -4,6 +4,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Header } from '@/components/layout/Header'
 import { LiquidGlassFilter } from '@/components/layout/LiquidGlassFilter'
+import { UploadChip } from '@/features/watch/UploadChip'
 import { SignInPage, SignUpPage } from '@/pages/AuthPages'
 import { LandingPage } from '@/pages/LandingPage'
 import { RequireAuth } from '@/pages/RequireAuth'
@@ -117,6 +118,7 @@ export default function App() {
       </Routes>
       </Suspense>
       </ErrorBoundary>
+      <UploadChip />
     </div>
   )
 }

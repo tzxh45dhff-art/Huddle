@@ -6,6 +6,7 @@ import * as watchApi from '@/features/watch/api'
 import { PosterCard, PosterGrid } from '@/features/watch/PosterCard'
 import { QueuePanel } from '@/features/watch/QueuePanel'
 import { StreamingHub } from '@/features/watch/StreamingHub'
+import { startUpload, useUpload } from '@/features/watch/uploadJobs'
 import { formatTime, type LibraryEntry, type QueueItem, type ResolvedSource, type SearchResult, type WatchItem } from '@/features/watch/types'
 import { apiUrl } from '@/lib/config'
 
@@ -64,7 +65,11 @@ export function WatchBrowser({
   const [pendingDelete, setPendingDelete] = useState<LibraryEntry | null>(null)
   const [action, setAction] = useState<string | null>(null)
   const inFlight = useRef(false)
-  const [progress, setProgress] = useState<number | null>(null)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
+  const sending = useUpload()
+  /* The upload belongs to the app, not to this panel — see `uploadJobs`. */
+  const progress = sending?.status === 'sending' && sending.roomId === roomId ? sending.fraction : null
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -147,13 +152,12 @@ export function WatchBrowser({
   function upload(file: File | undefined) {
     if (!file) return
     void perform('upload', async () => {
-      setProgress(0)
-      try {
-        await add(await watchApi.uploadVideo(roomId, file, setProgress), true)
-        setRefresh((value) => value + 1)
-      } finally {
-        setProgress(null)
-      }
+      const queued = await startUpload(roomId, file)
+      /* Only put it on if this panel is still the one being looked at — a film
+         that finishes while somebody is elsewhere waits in Up next instead of
+         starting for the whole room unannounced. */
+      onQueued(queued, visibleRef.current)
+      setRefresh((value) => value + 1)
     }, 'Could not upload this video.')
   }
 
@@ -162,7 +166,7 @@ export function WatchBrowser({
     ?? library?.find((entry) => entry.playable)
   const featured = current ?? next ?? (featuredFile ? fromLibrary(featuredFile) : null)
   const filtered = library?.filter((entry) => entry.title.toLowerCase().includes(libraryFilter.trim().toLowerCase()))
-  const disabled = action !== null || !ready
+  const disabled = action !== null || !ready || sending?.status === 'sending'
 
   function renderCard(item: ResolvedSource, details: { subtitle?: string; playable?: boolean; reason?: string } = {}, entry?: LibraryEntry) {
     return (
