@@ -663,7 +663,7 @@ export function WatchStage({
                   <div aria-hidden className="absolute inset-0 z-1" onClick={onPictureClick} onDoubleClick={onPictureDoubleClick} />
                 )}
 
-                {item?.source === 'file' && (
+                {item?.source === 'file' && !item.preparing && (
                   <FilePlayer
                     key={item.id}
                     src={apiUrl(item.ref)}
@@ -680,7 +680,17 @@ export function WatchStage({
                   <ExternalBeacon item={item} position={snapshot?.position ?? 0} playing={snapshot?.playing ?? false} />
                 )}
 
-                {embeddable && !error && (buffering || snapshot?.playing && !handle) && (
+                {item?.source === 'file' && item.preparing && (
+                  <div className="watch-preparing" role="status">
+                    <Loader2 aria-hidden className="animate-spin" />
+                    <strong>Getting this ready</strong>
+                    <p>It is being prepared so it plays smoothly for everyone. A short clip takes a minute; a full film can take longer.</p>
+                    <button type="button" className="watch-secondary" onClick={() => send('watch:control', { action: 'release' })}>
+                      Play the original now
+                    </button>
+                  </div>
+                )}
+                {embeddable && !error && !item?.preparing && (buffering || snapshot?.playing && !handle) && (
                   <div className="watch-player-message watch-player-center" role="status">
                     <span><Loader2 aria-hidden className="animate-spin" /> {handle ? 'Buffering…' : 'Loading video…'}</span>
                   </div>

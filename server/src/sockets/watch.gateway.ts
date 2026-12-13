@@ -1,7 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 
 import * as queueModel from '../models/queue.model.js'
-import { onPublished, playableRef, subtitlesForRef } from '../services/publish.service.js'
+import { onPublished, onPublishFailed, playableRef, shouldWaitFor, subtitlesForRef } from '../services/publish.service.js'
 import { assertMembership } from '../services/room.service.js'
 import * as watch from '../services/watch.service.js'
 import { socketUser } from './presence.gateway.js'
@@ -47,7 +47,20 @@ async function toItemWithTracks(row: Parameters<typeof toItem>[0]): Promise<watc
   const item = toItem(row)
   /* An upload plays from the CDN once it has been published there — see `playableRef`. */
   const ref = item.source === 'file' ? await playableRef(item.ref) : item.ref
-  return { ...item, ref, subtitles: await subtitlesForRef(ref) }
+  /* Still packaging: hold the room on "getting it ready" rather than start the
+     raw file, which buffers for anyone slower than its bitrate. */
+  const local = item.source === 'file' ? /^\/uploads\/([^/]+)$/.exec(ref) : null
+  const file = local ? safeDecode(local[1]!) : null
+  const preparing = file !== null && shouldWaitFor(file)
+  return { ...item, ref, subtitles: await subtitlesForRef(ref), ...(preparing ? { preparing: true } : {}) }
+}
+
+function safeDecode(value: string) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return null
+  }
 }
 
 /** Whether a queued upload's ref points at this file in the uploads folder. */
@@ -82,6 +95,18 @@ export function attachWatchGateway(io: Server) {
       io.to(watchStageRoom(roomId)).emit(
         'watch:state',
         watch.apply(roomId, { id: 'huddle', name: '' }, { action: 'upgrade', ref: entry.url, subtitles: entry.subtitles ?? [] }),
+      )
+    }
+  })
+
+  /* Packaging failed: the raw file is all there is, so let the room have it. */
+  onPublishFailed((file) => {
+    for (const roomId of watch.roomsShowing(isLocalCopyOf(file))) {
+      const current = watch.snapshot(roomId)
+      if (!current.item?.preparing) continue
+      io.to(watchStageRoom(roomId)).emit(
+        'watch:state',
+        watch.apply(roomId, { id: 'huddle', name: '' }, { action: 'upgrade', ref: current.item.ref, subtitles: [] }),
       )
     }
   })
@@ -264,6 +289,9 @@ export function attachWatchGateway(io: Server) {
           control = { action: 'rate', rate }
           break
         }
+        case 'release':
+          control = { action: 'release' }
+          break
         default:
           return
       }

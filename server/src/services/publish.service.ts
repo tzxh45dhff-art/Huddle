@@ -178,6 +178,23 @@ export async function playableRef(ref: string) {
   return (await publishedFor(file))?.url ?? ref
 }
 
+/** Told when publishing a film gave up, so a room waiting on it can fall back to the raw file. */
+const failureListeners = new Set<(file: string) => void>()
+export function onPublishFailed(listener: (file: string) => void) {
+  failureListeners.add(listener)
+  return () => failureListeners.delete(listener)
+}
+
+/**
+ * Whether playing this upload should wait for its packaged version.
+ *
+ * Only while packaging is actually running here. If it is not running — it
+ * finished, it failed, or this server has nowhere to publish to — the raw file
+ * is the only copy there will be, and holding people back for it would hold
+ * them back forever.
+ */
+export const shouldWaitFor = (file: string) => inFlight.has(file)
+
 export function publishInBackground(file: string) {
   if (inFlight.has(file)) return
   inFlight.add(file)
@@ -194,6 +211,8 @@ export function publishInBackground(file: string) {
       console.error(
         `  could not publish ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,
       )
+      inFlight.delete(file)
+      for (const listener of failureListeners) listener(file)
     })
     .finally(() => inFlight.delete(file))
 }

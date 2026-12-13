@@ -267,6 +267,13 @@
   color: #fff; font-size: .79rem;
 }
 .watch-player-message svg { flex: none; width: 1rem; }
+.watch-preparing {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: .6rem;
+  padding: 1.25rem; text-align: center; background: #050505;
+}
+.watch-preparing svg { width: 1.4rem; height: 1.4rem; }
+.watch-preparing strong { font-size: 1.05rem; }
+.watch-preparing p { max-width: 24rem; color: #ffffffb3; font-size: .85rem; line-height: 1.5; }
 .watch-player-center { top: 50%; transform: translateY(-50%); }
 .watch-player-bottom { bottom: .75rem; }
 .watch-player-controls { position: relative; z-index: 10; border-radius: 0 0 .8rem .8rem; }

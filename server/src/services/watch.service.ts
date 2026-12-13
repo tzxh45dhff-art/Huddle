@@ -23,6 +23,16 @@ export type WatchItem = {
   thumbnail: string | null
   /** Published WebVTT tracks, resolved when the item is loaded. */
   subtitles?: { language: string; label: string; url: string }[]
+  /**
+   * The film is still being packaged for smooth playback.
+   *
+   * Until the CDN copy exists the only version is the raw upload, served from
+   * one home internet line at the film's full bitrate — which stalls for
+   * anyone whose connection is slower than that. Better that the room waits
+   * a little and then watches without a stutter than that it starts at once
+   * and buffers all the way through.
+   */
+  preparing?: boolean
 }
 
 export const WATCH_ACTIONS = [
@@ -34,6 +44,7 @@ export const WATCH_ACTIONS = [
   'advance',
   'open',
   'upgrade',
+  'release',
 ] as const
 export type WatchAction = (typeof WATCH_ACTIONS)[number]
 
@@ -228,6 +239,8 @@ export type WatchControl =
   | { action: 'open' }
   /** The same film, from a faster place — its CDN version, once it is published. */
   | { action: 'upgrade'; ref: string; subtitles: WatchItem['subtitles'] }
+  /** Someone chose not to wait: start the original upload now, buffering and all. */
+  | { action: 'release' }
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -251,6 +264,9 @@ export function apply(
 ): WatchSnapshot {
   const state = session(roomId)
   const now = Date.now()
+  /* While a film is still being packaged there is nothing on screen to play,
+     pause or scrub, so those presses change nothing. */
+  const held = state.item?.preparing === true
 
   switch (control.action) {
     case 'load':
@@ -265,6 +281,7 @@ export function apply(
     }
 
     case 'play': {
+      if (held) break
       if (control.position !== undefined) state.position = clampPosition(state, control.position)
       else state.position = project(state)
       state.playing = true
@@ -273,6 +290,7 @@ export function apply(
     }
 
     case 'pause': {
+      if (held) break
       state.position =
         control.position !== undefined ? clampPosition(state, control.position) : project(state)
       state.playing = false
@@ -281,12 +299,14 @@ export function apply(
     }
 
     case 'seek': {
+      if (held) break
       state.position = clampPosition(state, control.position)
       state.at = now
       break
     }
 
     case 'rate': {
+      if (held) break
       /* Snapped to the set every player agrees on — YouTube rejects anything
          else, and a rate one client can't honour desynchronises the room. */
       const nearest = RATES.reduce((best, rate) =>
@@ -303,7 +323,19 @@ export function apply(
       if (!state.item) break
       state.position = project(state)
       state.at = now
-      state.item = { ...state.item, ref: control.ref, subtitles: control.subtitles }
+      /* A film that was held back starts from its beginning the moment it is ready,
+         not however far the room's clock ran while nobody could see anything. */
+      if (state.item.preparing) state.position = 0
+      state.item = { ...state.item, ref: control.ref, subtitles: control.subtitles, preparing: false }
+      break
+    }
+
+    case 'release': {
+      if (!state.item?.preparing) break
+      state.item = { ...state.item, preparing: false }
+      state.position = 0
+      state.playing = true
+      state.at = now
       break
     }
 

@@ -1,6 +1,6 @@
 export type WatchSource = 'youtube' | 'file' | 'external'
 
-export type WatchAction = 'load' | 'play' | 'pause' | 'seek' | 'rate' | 'advance' | 'open' | 'upgrade'
+export type WatchAction = 'load' | 'play' | 'pause' | 'seek' | 'rate' | 'advance' | 'open' | 'upgrade' | 'release'
 
 /** One WebVTT subtitle track published alongside a video. */
 export type SubtitleTrack = { language: string; label: string; url: string }
@@ -15,6 +15,8 @@ export type WatchItem = {
   thumbnail: string | null
   /** Absent for anything not published with subtitles. */
   subtitles?: SubtitleTrack[]
+  /** Still being packaged for smooth playback — the room waits for it. */
+  preparing?: boolean
 }
 
 export type QueueItem = WatchItem & {
