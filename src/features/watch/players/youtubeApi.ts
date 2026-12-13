@@ -109,6 +109,26 @@ export function loadYouTubeApi(): Promise<YTNamespace> {
   return pending
 }
 
+/**
+ * Runs a call into the iframe API and returns `fallback` if it throws.
+ *
+ * The API keeps no promise about calls made after its iframe has gone: it
+ * reads `this.g.src` of a node that is `null` by then and throws from inside
+ * its own minified script. The handles we publish outlive the player by a
+ * render or two — the sync loop and the volume effect both call straight into
+ * them — and a throw there is not inside any `try`, so React unmounts the
+ * whole screen ("Something broke on this screen"). Every call through a handle
+ * goes through here, so a player that has stood down reads as "nothing
+ * playing" instead of as a crash.
+ */
+export function safeYT<T>(call: () => T, fallback: T): T {
+  try {
+    return call()
+  } catch {
+    return fallback
+  }
+}
+
 /** Human-readable reasons for the numeric codes `onError` reports. */
 export function youtubeError(code: number) {
   switch (code) {

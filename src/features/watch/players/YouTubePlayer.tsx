@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   loadYouTubeApi,
   playWaiter,
+  safeYT,
   youtubeError,
   YT_PLAYING,
   type YTPlayer,
@@ -327,17 +328,17 @@ export function YouTubePlayer({
     }
     const handle: PlayerHandle = {
       play: () => waiter.current.play(instance),
-      pause: () => instance.pauseVideo(),
-      setMuted: (muted) => (muted ? instance.mute() : instance.unMute()),
-      isPlaying: () => instance.getPlayerState?.() === YT_PLAYING,
-      seek: (seconds) => instance.seekTo(Math.max(0, seconds), true),
-      setRate: (rate) => instance.setPlaybackRate(rate),
-      getPosition: () => instance.getCurrentTime() || 0,
-      getDuration: () => instance.getDuration() || 0,
+      pause: () => safeYT(() => instance.pauseVideo(), undefined),
+      setMuted: (muted) => safeYT(() => (muted ? instance.mute() : instance.unMute()), undefined),
+      isPlaying: () => safeYT(() => instance.getPlayerState?.() === YT_PLAYING, false),
+      seek: (seconds) => safeYT(() => instance.seekTo(Math.max(0, seconds), true), undefined),
+      setRate: (rate) => safeYT(() => instance.setPlaybackRate(rate), undefined),
+      getPosition: () => safeYT(() => instance.getCurrentTime() || 0, 0),
+      getDuration: () => safeYT(() => instance.getDuration() || 0, 0),
       isBuffering: () => buffering.current,
       /* 2 is PAUSED in the iframe API's state enum. Read live rather than
          tracked, so a pause from YouTube's own controls counts too. */
-      isPaused: () => instance.getPlayerState?.() === 2,
+      isPaused: () => safeYT(() => instance.getPlayerState?.() === 2, false),
       /* YouTube only accepts its own rate list, so drift is corrected by
          seeking rather than by nudging the speed. */
       supportsFineRate: false,

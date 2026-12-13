@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   loadYouTubeApi,
   playWaiter,
+  safeYT,
   youtubeError,
   YT_PLAYING,
   type YTPlayer,
@@ -211,7 +212,8 @@ export function YouTubeTrackPlayer({
   useEffect(() => {
     if (!ready || !player.current) return
     /* YouTube takes 0–100, everything else here is 0–1. */
-    player.current.setVolume(Math.round(Math.min(1, Math.max(0, volume)) * 100))
+    const instance = player.current
+    safeYT(() => instance.setVolume(Math.round(Math.min(1, Math.max(0, volume)) * 100)), undefined)
   }, [volume, ready])
 
   /* A different song on the same player, rather than a different player. */
@@ -254,21 +256,21 @@ export function YouTubeTrackPlayer({
     }
     const handle: AudioHandle = {
       play: () => waiter.current.play(instance),
-      pause: () => instance.pauseVideo(),
-      setMuted: (muted) => (muted ? instance.mute() : instance.unMute()),
-      isPlaying: () => instance.getPlayerState?.() === YT_PLAYING,
-      seek: (seconds) => instance.seekTo(Math.max(0, seconds), true),
+      pause: () => safeYT(() => instance.pauseVideo(), undefined),
+      setMuted: (muted) => safeYT(() => (muted ? instance.mute() : instance.unMute()), undefined),
+      isPlaying: () => safeYT(() => instance.getPlayerState?.() === YT_PLAYING, false),
+      seek: (seconds) => safeYT(() => instance.seekTo(Math.max(0, seconds), true), undefined),
       /* Nothing to do. YouTube honours only its own list — 0.25, 0.5, 0.75,
          1, 1.25 and up — so there is no such thing as a 2% nudge here, and
          snapping to the nearest allowed rate would be a tempo change nobody
          asked for. `supportsFineRate: false` routes this source to seeking. */
       setRate: () => undefined,
-      getPosition: () => instance.getCurrentTime() || 0,
-      getDuration: () => instance.getDuration() || 0,
+      getPosition: () => safeYT(() => instance.getCurrentTime() || 0, 0),
+      getDuration: () => safeYT(() => instance.getDuration() || 0, 0),
       isBuffering: () => buffering.current,
-      isPaused: () => instance.getPlayerState?.() === 2,
+      isPaused: () => safeYT(() => instance.getPlayerState?.() === 2, false),
       supportsFineRate: false,
-      setVolume: (level) => instance.setVolume(Math.round(level * 100)),
+      setVolume: (level) => safeYT(() => instance.setVolume(Math.round(level * 100)), undefined),
       /* See the note at the top — there is nothing here to tap. */
       getAnalyserSource: () => null,
     }
