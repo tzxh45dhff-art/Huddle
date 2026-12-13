@@ -105,7 +105,7 @@ export function MusicBrowser({
   onOpenQueue: () => void
   onOpenPlayer: () => void
 }) {
-  const { roomId, snapshot, canSearch, onQueued, queue, playPause } = useMusic()
+  const { roomId, snapshot, canSearch, onQueued, queue, playPause, playLoose } = useMusic()
 
   const [view, setView] = useState<View>('home')
   const [query, setQuery] = useState('')
@@ -136,6 +136,8 @@ export function MusicBrowser({
   const playing = snapshot?.playing ?? false
 
   const showingRecent = view === 'home' || view === 'recent'
+  /* Recents change when a different song starts, not when the queue does. */
+  const playingKey = snapshot?.track ? `${snapshot.track.source}:${snapshot.track.ref}` : ''
   useEffect(() => {
     if (!showingRecent || !roomId) return
     let active = true
@@ -146,7 +148,7 @@ export function MusicBrowser({
       .catch(() => { if (active) setRecentFailed(true) })
       .finally(() => { if (active) setRecentLoading(false) })
     return () => { active = false }
-  }, [showingRecent, roomId, queue.length, recentRefresh])
+  }, [showingRecent, roomId, playingKey, recentRefresh])
 
   const suggested = useMemo(() => {
     const displayed = new Set((recent ?? []).slice(0, 8).map(trackKey))
@@ -215,9 +217,9 @@ export function MusicBrowser({
   const play = useCallback(
     (track: LibraryTrack) => {
       if (current && trackKey(current) === trackKey(track)) playPause()
-      else void enqueue(track, true)
+      else playLoose(toResolved(track))
     },
-    [enqueue, current, playPause],
+    [playLoose, current, playPause],
   )
 
   const runSearch = useCallback(async () => {
@@ -1091,6 +1093,6 @@ function RecentView({ tracks, busy, rowProps, failed, onRetry }: {
     {failed && <p role="alert" className="music-home-notice">Couldn’t load recent songs. <button onClick={onRetry}>Try again</button></p>}
     {tracks?.length
       ? <TrackGrid>{tracks.map(track => <TrackCard key={trackKey(track)} {...rowProps(track)} />)}</TrackGrid>
-      : !failed && <Empty icon={History} title="Your room’s recent picks" body="Songs added to your room’s queue and playlists appear here." />}
+      : !failed && <Empty icon={History} title="Nothing played yet" body="Songs your room plays show up here, newest first." />}
   </>
 }

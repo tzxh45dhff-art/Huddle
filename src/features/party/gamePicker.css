@@ -142,7 +142,7 @@
 
 /* ── the cards ────────────────────────────────────────────────────────── */
 .gp-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(264px, auto); gap: 16px; }
-.gp-c7 { grid-column: span 7; } .gp-c5 { grid-column: span 5; } .gp-c4 { grid-column: span 4; } .gp-r2 { grid-row: span 2; }
+.gp-c7 { grid-column: span 7; } .gp-c5 { grid-column: span 5; } .gp-c6 { grid-column: span 6; } .gp-c4 { grid-column: span 4; } .gp-r2 { grid-row: span 2; }
 .gp-card {
   --rx: 0deg;
   --ry: 0deg;
@@ -281,14 +281,14 @@
 
 /* ── sizes ────────────────────────────────────────────────────────────── */
 @media (max-width: 960px) {
-  .gp-c7, .gp-c5, .gp-c4 { grid-column: span 6; }
+  .gp-c7, .gp-c6, .gp-c5, .gp-c4 { grid-column: span 6; }
   .gp-r2 { grid-row: span 1; }
   .gp-card.big .gp-art { height: 70%; }
   .gp-card.big .gp-ttl { font-size: 46px; }
 }
 @media (max-width: 640px) {
   .gp-main { padding: 28px 16px 160px 28px; }
-  .gp-c7, .gp-c5, .gp-c4 { grid-column: span 12; }
+  .gp-c7, .gp-c6, .gp-c5, .gp-c4 { grid-column: span 12; }
   .gp-grid { grid-auto-rows: minmax(220px, auto); }
   .gp-ticket { transform: none; width: 100%; }
   .gp-card.wide .gp-art { width: 230px; height: 150px; }

@@ -75,9 +75,9 @@ export function MusicHome({ current, playing, recent, suggested, loading, failed
           : <><Disc3 /><span>huddle<br /><b>listening room</b></span></>}</div>
       </div>
     </section>
-    {failed && <p role="alert" className="music-home-notice">Couldn’t load the room’s recent picks. <button onClick={onRetry}>Try again</button></p>}
+    {failed && <p role="alert" className="music-home-notice">Couldn’t load what the room played. <button onClick={onRetry}>Try again</button></p>}
     {loading && !recent && <div className="music-home-loading" role="status" aria-label="Loading songs">{[0, 1, 2, 3, 4].map(n => <span key={n} />)}</div>}
-    <Shelf title="Recently picked in this room" tracks={recent?.slice(0, 8) ?? []} rowProps={rowProps} onMore={onHistory} />
+    <Shelf title="Recently played" tracks={recent?.slice(0, 8) ?? []} rowProps={rowProps} onMore={onHistory} />
     <Shelf title="From room playlists" tracks={suggested} rowProps={rowProps} onMore={onPlaylists} />
     <Shelf title="Your favourites" tracks={liked.slice(0, 8)} rowProps={rowProps} onMore={onLiked} />
     {!loading && !failed && !recent?.length && !liked.length && !suggested.length && <div className="music-home-empty">

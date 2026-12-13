@@ -20,7 +20,6 @@ export const PICKER_ART: Record<string, string> = {
       <rect x="23" y="129" width="34" height="34" rx="8"/><rect x="65" y="129" width="34" height="34" rx="8"/><rect x="107" y="129" width="34" height="34" rx="8"/><rect x="149" y="129" width="34" height="34" rx="8"/><rect x="191" y="129" width="34" height="34" rx="8"/>
     </g>
   </svg>`,
-  platformer: `<svg viewBox="0 0 240 200" shape-rendering="crispEdges"><path d="M0 145h240v55H0" fill="#aa704e"/><path d="M0 140h240v12H0" fill="#8bdd5d"/><path d="M25 28h54v22H25zM36 16h30v12H36zM153 35h60v18h-60zM166 25h32v10h-32z" fill="#fff3d7"/><path d="M160 100h48v40h-48zM154 90h60v14h-60z" fill="#4ab269"/><path d="M164 104h7v36h-7z" fill="#b0e582"/><path d="M83 62h32v32H83z" fill="#ffcb61"/><text x="91" y="87" fill="#7d4a38" font-size="25" font-family="monospace" font-weight="bold">?</text><path d="M44 102h27v32H44zM40 94h8v15h-8zM67 94h8v15h-8z" fill="#f4ae61"/><path d="M49 110h4v6h-4zM63 110h4v6h-4zM42 133h12v6H42zM62 133h12v6H62z" fill="#28364b"/><path d="M124 112h8v16h-8z" fill="#ffdd65"/></svg>`,
   fightkaro: `<svg viewBox="0 0 240 200">
     <path d="M127 8 98 91l29-5-21 106 57-125-32 7 31-66z" fill="#ffbd59" opacity=".8"/>
     <circle cx="66" cy="106" r="57" fill="#ffbd59" opacity=".12"/><circle cx="180" cy="106" r="57" fill="#ff7344" opacity=".12"/>

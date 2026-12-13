@@ -10,7 +10,6 @@ import type { Ctx, Player } from '../src/games/engine.js'
 import { drawGame, type Draw } from '../src/games/draw.js'
 import { knowMe, type KnowMe } from '../src/games/knowme.js'
 import { mafia, type Mafia } from '../src/games/mafia.js'
-import { platformer } from '../src/games/platformer.js'
 import { type Quiz } from '../src/games/quiz.js'
 import { trapDash } from '../src/games/trapdash.js'
 import { trivia } from '../src/games/trivia.js'
@@ -124,10 +123,4 @@ describe('leaving mid-game', () => {
     assert.equal(trapDash.leave!(s, 'a', ctx())!.phase, 'over')
   })
 
-  it('platformer: a racer who left drops off the course', () => {
-    let s = platformer.start([a, r], {}, ctx())
-    s = platformer.leave!(s, 'r', ctx())!
-    assert.deepEqual(s.players.map((p) => p.id), ['a'])
-    assert.equal(platformer.leave!(s, 'a', ctx())!.phase, 'over')
-  })
 })

@@ -26,9 +26,7 @@ import { lazyChunk } from '@/lib/lazyChunk'
 import { petCue } from '@/features/pet/petCues'
 import type { GeoOptions, GeoView } from '@/features/party/geo/types'
 
-import type { Adventure } from '../../../server/src/games/platformer.physics'
 
-const Platformer = lazyChunk(() => import('./platformer/Platformer'))
 const PenFightGame = lazyChunk(() => import('@/features/games/penfight/PenFightGame'))
 const GeoSetup = lazyChunk(() => import('@/features/party/geo/GeoGame').then(m => ({ default: m.GeoSetup })))
 const GeoTable = lazyChunk(() => import('@/features/party/geo/GeoGame').then(m => ({ default: m.GeoTable })))
@@ -164,7 +162,7 @@ export function GamesStage({
                 return send('game:end')
               }}
             />
-          ) : partyRunning ? (
+          ) : party.party && partyRunning ? (
             <EndGameButton
               key={`party-${party.party!.session ?? party.party!.game}`}
               label={party.party!.label}
@@ -189,25 +187,14 @@ export function GamesStage({
       <div data-lenis-prevent className={cn('relative z-10 min-h-0 flex-1', screen === 'fightkaro' || screen === 'penfight' || (screen === 'geo' && party.party?.game === 'geo') || (screen === 'draw' && party.party?.game === 'draw') ? 'overflow-hidden' : 'overflow-y-auto')}>
         {screen === 'picker' && (
           <GamePicker
-            live={party.party?.game ?? null}
-            liveLabel={party.party?.label ?? null}
-            liveBy={party.party?.startedBy.name ?? null}
+            live={partyRunning ? party.party!.game : null}
+            liveLabel={partyRunning ? party.party!.label : null}
+            liveBy={partyRunning ? party.party!.startedBy.name : null}
             members={members}
             onPick={setScreen}
           />
         )}
 
-        {screen === 'platformer' && <Suspense fallback={<div className="grid h-full place-items-center text-mist">Opening the adventure…</div>}>
-          {party.party && party.party.game !== 'platformer' ? <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} /> : <Platformer
-            key="platformer"
-            party={party.party as PartyState<Adventure> | null}
-            selfId={selfId} connected={connected} error={party.error}
-            act={(action, payload) => party.act(action, payload, 3000)}
-            onStart={character => party.start('platformer', {character})}
-            onJoin={() => void party.join()}
-            onBack={() => setScreen('picker')}
-          />}
-        </Suspense>}
         {screen === 'fightkaro' && <FightKaroStage roomId={roomId} onClose={() => setScreen('picker')} />}
 
         {screen === 'geo' && <Suspense fallback={<div className="grid h-full place-items-center text-mist"><Loader2 className="size-6 animate-spin" /></div>}>
@@ -225,7 +212,7 @@ export function GamesStage({
               return startGeo({ ...view.options, opponent: view.options.mode === 'duel' ? view.players.find(p => p.id !== selfId)?.id : undefined })
             }}
             error={party.error}
-          /> : party.party ? <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} /> :
+          /> : party.party && partyRunning ? <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} /> :
             <GeoSetup people={members} selfId={selfId} starting={geoStarting} onStart={options => void startGeo(options)} error={party.error} />}
         </Suspense>}
 
@@ -250,7 +237,7 @@ export function GamesStage({
               onJoin={() => void party.join()}
               error={party.error}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : (
             <MafiaSetup
@@ -281,7 +268,7 @@ export function GamesStage({
                 setScreen('picker')
               }}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : (
             <TruthDareSetup
@@ -304,7 +291,7 @@ export function GamesStage({
                 setScreen('picker')
               }}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : (
             <DrawSetup people={members.length} error={party.error} onStart={(options) => party.start('draw', options)} />
@@ -327,7 +314,7 @@ export function GamesStage({
                 setScreen('picker')
               }}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : (
             <WordleSetup error={party.error} onStart={(options) => void party.start('wordle', options)} />
@@ -345,7 +332,7 @@ export function GamesStage({
                 setScreen('picker')
               }}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : (
             <KnowMeSetup people={members.length} error={party.error} onStart={(options) => void party.start('knowme', options)} />
@@ -365,7 +352,7 @@ export function GamesStage({
               }}
               onPlayAgain={quizOptions.current[screen] ? () => void party.start(screen, quizOptions.current[screen]) : undefined}
             />
-          ) : party.party ? (
+          ) : party.party && partyRunning ? (
             <Busy label={party.party.label} onOpen={() => setScreen(party.party!.game as GameId)} />
           ) : screen === 'trivia' ? (
             <TriviaSetup

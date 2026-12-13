@@ -1,5 +1,9 @@
-import type { Server, Socket } from 'socket.io'
+import { randomUUID } from 'node:crypto'
 
+import type { Server, Socket } from 'socket.io'
+import { z } from 'zod'
+
+import * as libraryModel from '../models/library.model.js'
 import * as trackModel from '../models/track.model.js'
 import * as music from '../services/music.service.js'
 import { assertMembership } from '../services/room.service.js'
@@ -19,6 +23,20 @@ import { socketUser } from './presence.gateway.js'
  */
 
 const stageRoom = (roomId: string) => `music:${roomId}`
+
+/** A song picked to play right now without joining the queue. */
+const playNowBody = z.object({
+  source: z.enum(music.MUSIC_SOURCES),
+  ref: z.string().trim().min(1).max(600),
+  title: z.string().trim().min(1).max(300),
+  artist: z.string().trim().max(200).nullable().optional(),
+  album: z.string().trim().max(200).nullable().optional(),
+  artwork: z.string().trim().max(600).nullable().optional(),
+  duration: z.number().int().positive().nullable().optional(),
+})
+
+/** Ids of songs that never had a queue row; the prefix keeps them from ever matching one. */
+const LOOSE_PREFIX = 'now-'
 
 function toTrack(row: {
   id: string
@@ -237,6 +255,40 @@ export function attachMusicGateway(io: Server) {
       )
       /* Choosing a song from the queue skips what sat ahead of it. */
       await trackModel.retirePlayed(roomId, previous, row.id)
+      await libraryModel.notePlayed(roomId, row)
+      await pushQueue(roomId)
+    })
+
+    /**
+     * Play a song now that nobody added to the queue.
+     *
+     * Home's recents and suggestions, search results and saved songs all go
+     * through here. The queue is only what people lined up on purpose, so the
+     * song plays on its own and the queue stays exactly as it was — apart from
+     * the one it replaces, which has been heard by now.
+     */
+    socket.on('music:playnow', async (raw: unknown) => {
+      const roomId = roomIdFrom(raw)
+      if (!roomId || !staged.has(roomId)) return
+
+      const parsed = playNowBody.safeParse((raw as { track?: unknown }).track)
+      if (!parsed.success) return
+      const picked = parsed.data
+
+      const previous = music.snapshot(roomId).track?.id ?? null
+      const track = toTrack({
+        id: `${LOOSE_PREFIX}${randomUUID()}`,
+        source: picked.source,
+        ref: picked.ref,
+        title: picked.title,
+        artist: picked.artist ?? null,
+        album: picked.album ?? null,
+        artwork: picked.artwork ?? null,
+        duration: picked.duration ?? null,
+      })
+      io.to(stageRoom(roomId)).emit('music:state', music.apply(roomId, self, { action: 'load', track }))
+      await trackModel.retirePlayed(roomId, previous, null)
+      await libraryModel.notePlayed(roomId, track)
       await pushQueue(roomId)
     })
 
@@ -287,6 +339,7 @@ export function attachMusicGateway(io: Server) {
       )
       /* Whatever just finished is no longer coming up. */
       await trackModel.retirePlayed(roomId, current.track?.id ?? null, row?.id ?? null)
+      if (row) await libraryModel.notePlayed(roomId, row)
       await pushQueue(roomId)
     }
 

@@ -87,6 +87,10 @@ export function MusicControls({
   const roundButton =
     'grid size-9 sm:size-10 shrink-0 place-items-center rounded-full border border-white/12 bg-white/[0.06] text-chalk outline-none backdrop-blur-md transition-colors duration-300 hover:border-white/30 hover:bg-white/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:opacity-35'
 
+  /* The personal controls on the right are plain icons — no circle, no glass. */
+  const plainButton =
+    'grid size-9 sm:size-10 shrink-0 place-items-center rounded-full text-chalk/80 outline-none transition-colors duration-200 hover:text-chalk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:opacity-35'
+
   return (
     <div className="w-full">
       <div className="flex items-center gap-3">
@@ -181,10 +185,7 @@ export function MusicControls({
           onClick={onToggleSinging}
           aria-label={singing ? 'Stop singing along' : 'Sing along'}
           aria-pressed={singing}
-          className={cn(
-            roundButton,
-            singing && 'border-signal/50 bg-signal/20 text-chalk hover:bg-signal/25',
-          )}
+          className={cn(plainButton, singing && 'text-signal-bright hover:text-signal-bright')}
         >
           {singing ? <Mic aria-hidden className="size-4" /> : <MicOff aria-hidden className="size-4" />}
         </button>
@@ -197,10 +198,7 @@ export function MusicControls({
             onClick={onToggleRecording}
             aria-label={recording ? 'Stop recording' : 'Record the singalong'}
             aria-pressed={recording}
-            className={cn(
-              roundButton,
-              recording && 'border-signal/60 bg-signal/25 text-signal-bright',
-            )}
+            className={cn(plainButton, recording && 'text-signal-bright hover:text-signal-bright')}
           >
             {recording ? (
               <Square aria-hidden className="size-3.5 fill-current" />
@@ -215,7 +213,7 @@ export function MusicControls({
             type="button"
             onClick={() => setVolumeOpen((open) => !open)}
             aria-label="Volume"
-            className={roundButton}
+            className={plainButton}
           >
             <VolumeIcon aria-hidden className="size-4" />
           </button>
@@ -243,11 +241,7 @@ export function MusicControls({
           onClick={onToggleQueue}
           aria-label="Queue"
           aria-pressed={queueOpen}
-          className={cn(
-            roundButton,
-            'w-auto gap-2 px-3.5',
-            queueOpen && 'border-signal/50 bg-signal/15',
-          )}
+          className={cn(plainButton, 'flex w-auto items-center gap-1.5 px-2', queueOpen && 'text-signal-bright hover:text-signal-bright')}
         >
           <ListMusic aria-hidden className="size-4" />
           {queueCount > 0 && <span className="text-[0.72rem] tabular-nums">{queueCount}</span>}

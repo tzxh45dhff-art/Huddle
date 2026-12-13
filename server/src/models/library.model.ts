@@ -202,37 +202,41 @@ export async function likedKeys(roomId: string, userId: string) {
 /* ── Suggestions ───────────────────────────────────────────────────────── */
 
 /**
- * What the room has been playing, most recent first, de-duplicated.
+ * What the room has actually played, most recent first.
  *
- * The honest basis for "suggested": this room's own history, not a model of
- * anyone's taste. Everything in the queue and every playlist has been chosen
- * by someone here, which makes it a better guess than nothing and an honest
- * one to label.
+ * Read from its own table, not from the queue: a song leaves the queue the
+ * moment it has played, so the queue can never be the record of what was
+ * heard. Playlists are not mixed in either — a playlist is a plan, not a play.
  */
 export async function recentlyPlayed(roomId: string, limit = 40) {
-  const [queued, playlisted] = await Promise.all([
-    prisma.trackItem.findMany({
-      where: { roomId },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      select: { createdAt: true, ...trackFields },
-    }),
-    prisma.playlistTrack.findMany({
-      where: { playlist: { roomId } },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      select: { createdAt: true, ...trackFields },
-    }),
-  ])
+  return prisma.playedTrack.findMany({
+    where: { roomId },
+    orderBy: { playedAt: 'desc' },
+    take: limit,
+    select: trackFields,
+  })
+}
 
-  const seen = new Set<string>()
-  return [...queued, ...playlisted]
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    .filter((track) => {
-      const key = `${track.source}:${track.ref}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    .slice(0, limit)
+/** Note that a song has just started. Hearing it again moves it back to the top. */
+export async function notePlayed(roomId: string, track: TrackInput) {
+  const fields = {
+    title: track.title,
+    artist: track.artist ?? null,
+    album: track.album ?? null,
+    artwork: track.artwork ?? null,
+    duration: track.duration ?? null,
+  }
+  await prisma.playedTrack.upsert({
+    where: { roomId_source_ref: { roomId, source: track.source, ref: track.ref } },
+    create: { roomId, source: track.source, ref: track.ref, ...fields },
+    update: { ...fields, playedAt: new Date() },
+  })
+  /* A room that listens for years should not grow without end. */
+  const stale = await prisma.playedTrack.findMany({
+    where: { roomId },
+    orderBy: { playedAt: 'desc' },
+    skip: 200,
+    select: { id: true },
+  })
+  if (stale.length) await prisma.playedTrack.deleteMany({ where: { id: { in: stale.map((row) => row.id) } } })
 }

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-import type { AudioHandle, MusicSnapshot, QueuedTrack } from '@/features/music/types'
+import type { AudioHandle, MusicSnapshot, QueuedTrack, ResolvedTrack } from '@/features/music/types'
 import type { SingalongState } from '@/features/music/useSingalong'
 
 /**
@@ -40,6 +40,8 @@ export type MusicContextValue = {
   singalong: SingalongState & { toggleSinging: () => void; toggleRecording: () => void }
 
   playNow: (track: QueuedTrack) => void
+  /** Play a song now without adding it to the queue — Home, search results, saved songs. */
+  playLoose: (track: ResolvedTrack) => void
   onQueued: (
     queued: { item: QueuedTrack; items: QueuedTrack[] },
     playImmediately: boolean,

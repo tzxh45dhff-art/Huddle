@@ -5,7 +5,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { MusicContext, type MusicContextValue } from '@/features/music/MusicContext'
 import { TrackPlayer } from '@/features/music/players/TrackPlayer'
 import { YouTubeTrackPlayer } from '@/features/music/players/YouTubeTrackPlayer'
-import type { AudioHandle, QueuedTrack } from '@/features/music/types'
+import type { AudioHandle, QueuedTrack, ResolvedTrack } from '@/features/music/types'
 import { useMusicSession } from '@/features/music/useMusicSession'
 import { useSingalong } from '@/features/music/useSingalong'
 import { useDriftCorrection, type DriftTuning } from '@/features/sync/useDriftCorrection'
@@ -194,6 +194,12 @@ export function MusicProvider({
     [send],
   )
 
+  /** Play a song straight away without putting it in the queue. */
+  const playLoose = useCallback(
+    (track: ResolvedTrack) => send('music:playnow', { track }),
+    [send],
+  )
+
   const onQueued = useCallback(
     (
       { item: added, items }: { item: QueuedTrack; items: QueuedTrack[] },
@@ -355,6 +361,7 @@ export function MusicProvider({
       analyserSource,
       singalong,
       playNow,
+      playLoose,
       onQueued,
       canSearch,
     }),
@@ -376,6 +383,7 @@ export function MusicProvider({
       analyserSource,
       singalong,
       playNow,
+      playLoose,
       onQueued,
       canSearch,
     ],

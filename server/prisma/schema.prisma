@@ -63,6 +63,7 @@ model Room {
   members   Membership[]
   queue     QueueItem[]
   tracks    TrackItem[]
+  played    PlayedTrack[]
   playlists Playlist[]
   likes     LikedTrack[]
   messages  Message[]
@@ -104,6 +105,30 @@ model Playlist {
   tracks      PlaylistTrack[]
 
   @@index([roomId, createdAt])
+}
+
+/// What the room has actually listened to, newest first.
+///
+/// Kept apart from the queue on purpose: the queue is only what people lined
+/// up to come next, and a song leaves it the moment it has played. Recents
+/// used to be read off those queue rows, so they emptied themselves.
+/// One row per song per room — hearing it again just moves it to the top.
+model PlayedTrack {
+  id       String   @id @default(cuid())
+  source   String
+  ref      String
+  title    String
+  artist   String?
+  album    String?
+  artwork  String?
+  duration Int?
+  playedAt DateTime @default(now())
+
+  roomId String
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, source, ref])
+  @@index([roomId, playedAt])
 }
 
 /// One song's place in one playlist.
