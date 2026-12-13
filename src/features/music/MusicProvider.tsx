@@ -35,8 +35,26 @@ const VOLUME_KEY = 'syncroom.musicVolume'
  * `hardCoarse` stays wide because it is YouTube, where a seek is a refetched
  * segment heard as a click, and none of the above applies. Wide — but no
  * longer the four seconds it was, which is a different bar of the song.
+ *
+ * Tightened again for two people on the same sofa, where a quarter of a second
+ * is an echo. Uploaded files are checked four times a second and eased back
+ * into step from 0.04s, in proportion to the gap so they do not overshoot.
+ * YouTube cannot be nudged by a percent, but it does have a faster and a
+ * slower speed, so a gap of a fifth of a second or more is closed by running
+ * at 1.25x or 0.75x for a moment — the key holds, nothing is refetched — and
+ * a seek is kept for what is past a second and a half.
  */
-const MUSIC_DRIFT: DriftTuning = { hard: 0.7, hardCoarse: 2.5, soft: 0.25, nudge: 0.02 }
+const MUSIC_DRIFT: DriftTuning = {
+  hard: 0.5,
+  hardCoarse: 1.6,
+  soft: 0.04,
+  nudge: 0.04,
+  tickMs: 250,
+  proportional: true,
+  pulseSoft: 0.2,
+  pulseStop: 0.06,
+  earlyMs: 1500,
+}
 
 /**
  * Owns the room's music, above every screen that shows it.

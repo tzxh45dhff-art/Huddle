@@ -13,6 +13,7 @@ export type YTPlayer = {
   pauseVideo: () => void
   seekTo: (seconds: number, allowSeekAhead: boolean) => void
   setPlaybackRate: (rate: number) => void
+  getAvailablePlaybackRates?: () => number[]
   getCurrentTime: () => number
   getDuration: () => number
   getPlayerState: () => number

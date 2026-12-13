@@ -156,6 +156,8 @@ export type AudioHandle = {
   isPaused: () => boolean
   /** False for YouTube, which honours only its own fixed list of rates. */
   supportsFineRate: boolean
+  /** See `Correctable.pulseRates`. */
+  pulseRates?: () => { slow: number; fast: number } | null
   setVolume: (level: number) => void
   /**
    * The live audio graph node for this source, when one can exist.

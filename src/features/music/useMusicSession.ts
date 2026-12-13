@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { outputLatencySeconds } from '@/features/sync/outputLatency'
 import { getSocket } from '@/lib/socket'
 import type { MusicSnapshot, QueuedTrack } from '@/features/music/types'
 
@@ -31,6 +32,18 @@ const PING_SAMPLES = 7
  * reading taken then used to persist for the entire film.
  */
 const RESYNC_MS = 30_000
+/*
+ * Readings are kept for this long, not thrown away at every re-measure.
+ *
+ * The clock offset between two machines barely moves in two minutes, but the
+ * network's mood does: the old code started from nothing at each re-measure
+ * and adopted its first, single, possibly slow reply as the new truth. Keeping
+ * the best reading from the last two minutes means a bad moment can only be
+ * ignored, never believed.
+ */
+const SAMPLE_KEEP_MS = 120_000
+/** A fresh re-measure sends a short burst rather than a single ping. */
+const RESYNC_BURST = 4
 
 export function useMusicSession(roomId: string | null, open: boolean) {
   const [snapshot, setSnapshot] = useState<MusicSnapshot | null>(null)
@@ -62,7 +75,8 @@ export function useMusicSession(roomId: string | null, open: boolean) {
 
     /* Each sample carries the round trip that produced it — the selection
        below needs it, not just the offset it implies. */
-    const samples: { offset: number; rtt: number }[] = []
+    const samples: { offset: number; rtt: number; at: number }[] = []
+    let burstLeft = PING_SAMPLES
     const measure = () => {
       const sent = performance.timeOrigin + performance.now()
       socket.emit('music:ping', { sent })
@@ -71,7 +85,8 @@ export function useMusicSession(roomId: string | null, open: boolean) {
     const onPong = ({ sent, serverTime }: { sent: number; serverTime: number }) => {
       const now = performance.timeOrigin + performance.now()
       const rtt = now - sent
-      samples.push({ offset: serverTime + rtt / 2 - now, rtt })
+      samples.push({ offset: serverTime + rtt / 2 - now, rtt, at: now })
+      while (samples.length > 1 && now - samples[0]!.at > SAMPLE_KEEP_MS) samples.shift()
 
       /*
        * Adopt the best reading so far straight away, then keep refining.
@@ -108,7 +123,10 @@ export function useMusicSession(roomId: string | null, open: boolean) {
       offset.current = best.offset
       if (!disposed) setClockReady(true)
 
-      if (samples.length < PING_SAMPLES) setTimeout(measure, 90)
+      if (burstLeft > 1) {
+        burstLeft -= 1
+        setTimeout(measure, 90)
+      }
     }
 
     const onState = (incoming: MusicSnapshot) => {
@@ -144,7 +162,9 @@ export function useMusicSession(roomId: string | null, open: boolean) {
       setConnected(true)
       socket.emit('music:open', { roomId })
       socket.emit('music:sync-request', { roomId })
+      /* A new connection is a new path: what was measured on the old one says nothing. */
       samples.length = 0
+      burstLeft = PING_SAMPLES
       measure()
     }
 
@@ -177,7 +197,7 @@ export function useMusicSession(roomId: string | null, open: boolean) {
     /* Insurance against a lost first snapshot — keeps asking until something
        arrives, then stops. */
     const resync = setInterval(() => {
-      samples.length = 0
+      burstLeft = RESYNC_BURST
       measure()
     }, RESYNC_MS)
 
@@ -210,7 +230,9 @@ export function useMusicSession(roomId: string | null, open: boolean) {
 
     const nowOnServer = performance.timeOrigin + performance.now() + offset.current
     const elapsed = (nowOnServer - snapshot.serverTime) / 1000
-    const projected = snapshot.position + elapsed
+    /* Run ahead by what this device takes to make the sound, so it is heard
+       together with everyone else's rather than merely positioned with it. */
+    const projected = snapshot.position + elapsed + outputLatencySeconds()
 
     const duration = snapshot.track?.duration
     return duration != null ? Math.min(projected, duration) : projected

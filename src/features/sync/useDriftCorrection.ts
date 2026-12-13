@@ -43,6 +43,12 @@ export type Correctable = {
   /** Actually advancing. When a player can say so, it is a better test than "not paused" — a video still cued after a skip is neither paused nor playing. */
   isPlaying?: () => boolean
   supportsFineRate: boolean
+  /**
+   * For a source that only accepts a fixed list of speeds: the two it can be
+   * pulsed between to close a small gap without seeking. Null when it cannot.
+   * Read on use, because a player does not know its list until a video loads.
+   */
+  pulseRates?: () => { slow: number; fast: number } | null
 }
 
 /** Per-medium thresholds. Defaults are the video figures. */
@@ -51,6 +57,18 @@ export type DriftTuning = {
   hardCoarse?: number
   soft?: number
   nudge?: number
+  /** How often to look, in ms. Default 1000. */
+  tickMs?: number
+  /** Scale the nudge to the size of the gap instead of using the full amount. */
+  proportional?: boolean
+  /** On a source with `pulseRates`: start pulsing at this gap, stop below `pulseStop`. */
+  pulseSoft?: number
+  pulseStop?: number
+  /**
+   * Start nudging this long after a deliberate control instead of waiting out
+   * the full cooldown. Only gentle corrections do — a seek still waits.
+   */
+  earlyMs?: number
 }
 
 /** Past this, jump. A gap this size is already obvious to everyone. */
@@ -122,6 +140,11 @@ export function useDriftCorrection({
   const hardCoarse = tuning?.hardCoarse ?? HARD_SECONDS_COARSE
   const soft = tuning?.soft ?? SOFT_SECONDS
   const nudge = tuning?.nudge ?? NUDGE
+  const tickMs = tuning?.tickMs ?? 1000
+  const proportional = tuning?.proportional ?? false
+  const pulseSoft = tuning?.pulseSoft ?? 0.2
+  const pulseStop = tuning?.pulseStop ?? 0.08
+  const earlyMs = tuning?.earlyMs
 
   const nudged = useRef(false)
   /** Corrections are suppressed until this moment. See `SEEK_COOLDOWN_MS`. */
@@ -130,6 +153,8 @@ export function useDriftCorrection({
   const seekCost = useRef(INITIAL_SEEK_COST)
   /** When the last corrective seek was issued, while it is still recovering. */
   const seekedAt = useRef<number | null>(null)
+  /** When a deliberate control last moved playback. */
+  const controlAt = useRef(0)
 
   /*
    * Held in a ref rather than read from the closure.
@@ -151,6 +176,7 @@ export function useDriftCorrection({
    * the room asked for. Give it the same settling time a correction gets.
    */
   useEffect(() => {
+    controlAt.current = performance.now()
     settleUntil.current = performance.now() + SEEK_COOLDOWN_MS
   }, [seq])
 
@@ -216,14 +242,32 @@ export function useDriftCorrection({
       }
 
       /* Still settling from the last correction. Measuring drift here reads
-         the recovery as a fresh problem and starts the loop over. */
-      if (performance.now() < settleUntil.current) return
+         the recovery as a fresh problem and starts the loop over. Gentle
+         corrections may start earlier when the tuning allows it: they never
+         seek, so they cannot start the loop. */
+      const now = performance.now()
+      const settling = now < settleUntil.current
+      if (settling && !(earlyMs !== undefined && now >= controlAt.current + earlyMs)) return
 
       const drift = positionOf.current() - handle.getPosition()
       const size = Math.abs(drift)
+      const limit = coarse ? hardCoarse : hard
 
-      if (size >= (coarse ? hardCoarse : hard)) {
-        correct()
+      if (size >= limit) {
+        if (!settling) correct()
+        return
+      }
+
+      /* A source with a fixed list of speeds: pulse between two of them. The
+         song keeps its key and its place — nothing is refetched, so no stall. */
+      const pulse = coarse ? handle.pulseRates?.() ?? null : null
+      if (pulse) {
+        if (size >= (nudged.current ? pulseStop : pulseSoft)) {
+          handle.setRate(drift > 0 ? pulse.fast : pulse.slow)
+          nudged.current = true
+          return
+        }
+        restoreRate()
         return
       }
 
@@ -234,10 +278,12 @@ export function useDriftCorrection({
        * fix something smaller than the fix — it makes both the sync and the
        * viewing worse. Below the coarse threshold, it is left alone.
        */
-      if (size >= soft && handle.supportsFineRate) {
+      if (handle.supportsFineRate && size >= (nudged.current && proportional ? soft * 0.5 : soft)) {
         /* Behind → speed up a touch; ahead → ease off. Imperceptible, and it
-           converges without a single visible jump. */
-        handle.setRate(rate * (drift > 0 ? 1 + nudge : 1 - nudge))
+           converges without a single visible jump. Proportional tuning eases
+           off as the gap closes so it does not overshoot. */
+        const amount = proportional ? Math.min(nudge, size) : nudge
+        handle.setRate(rate * (drift > 0 ? 1 + amount : 1 - amount))
         nudged.current = true
         return
       }
@@ -245,7 +291,7 @@ export function useDriftCorrection({
       restoreRate()
     }
 
-    const timer = setInterval(tick, 1000)
+    const timer = setInterval(tick, tickMs)
     return () => {
       clearInterval(timer)
       if (nudged.current) {
@@ -253,5 +299,5 @@ export function useDriftCorrection({
         nudged.current = false
       }
     }
-  }, [handle, enabled, playing, rate, hard, hardCoarse, soft, nudge])
+  }, [handle, enabled, playing, rate, hard, hardCoarse, soft, nudge, tickMs, proportional, pulseSoft, pulseStop, earlyMs])
 }
