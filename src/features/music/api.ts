@@ -71,9 +71,13 @@ export function fetchQueue(roomId: string) {
 }
 
 /** Returns the created track as well as the list — see the watch equivalent. */
-export function addToQueue(roomId: string, track: ResolvedTrack) {
+/** `next` puts it directly after what is playing instead of at the end. */
+export function addToQueue(roomId: string, track: ResolvedTrack, options: { next?: boolean } = {}) {
   return api
-    .post<{ item: QueuedTrack; items: QueuedTrack[] }>(`/rooms/${roomId}/music/queue`, track)
+    .post<{ item: QueuedTrack; items: QueuedTrack[] }>(
+      `/rooms/${roomId}/music/queue`,
+      options.next ? { ...track, next: true } : track,
+    )
     .then((response) => {
       announce(roomId)
       return response

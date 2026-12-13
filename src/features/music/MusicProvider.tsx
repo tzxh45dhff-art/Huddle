@@ -223,50 +223,13 @@ export function MusicProvider({
   }, [send, snapshot])
 
   /*
-   * Keep the room playing when the queue runs dry.
+   * No autoplay. When the queue runs out the room stops.
    *
-   * Searches for more from the artist that just finished and queues the first
-   * result. This is a continuation, not a recommendation — it knows the name
-   * of an artist and nothing about anyone's taste, which is exactly as much as
-   * this app can honestly claim.
-   *
-   * Guarded by a ref rather than state so the check cannot re-enter while its
-   * own request is still out; two of these racing would queue the same song
-   * twice and skip past it.
+   * It used to search for more from the artist that just finished and queue
+   * the first result, which meant the queue grew by itself for as long as the
+   * room stayed open. The queue is what people chose to come next, and nothing
+   * else.
    */
-  const continuing = useRef(false)
-  useEffect(() => {
-    if (!roomId || !enabled) return
-    /* Only when playback has genuinely stopped with nothing left to play. */
-    if (!snapshot || snapshot.track || queue.length > 0) return
-    if (continuing.current) return
-
-    const artist = lastArtist.current
-    if (!artist) return
-
-    continuing.current = true
-    void musicApi
-      .fetchSuggestions(roomId, artist)
-      .then(async (result) => {
-        const next = result.more[0]
-        if (!next) return
-        const queued = await musicApi.addToQueue(roomId, {
-          source: 'youtube',
-          ref: next.id,
-          title: next.title,
-          artist: next.channel,
-          album: null,
-          artwork: next.thumbnail,
-          duration: null,
-        })
-        setQueue(queued.items)
-        setPendingPlayId(queued.item.id)
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        continuing.current = false
-      })
-  }, [roomId, enabled, snapshot, queue.length, setQueue])
 
   /*
    * The last YouTube video this room played.

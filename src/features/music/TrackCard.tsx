@@ -1,4 +1,4 @@
-import { Heart, ListEnd, ListPlus, Music4, Pause, Play, Plus } from 'lucide-react'
+import { Heart, ListEnd, ListPlus, ListStart, Music4, Pause, Play, Plus } from 'lucide-react'
 
 import {
   DropdownMenu,
@@ -31,6 +31,7 @@ export function TrackCard({
   playlists,
   onPlay,
   onQueue,
+  onPlayNext,
   onLike,
   onAddToPlaylist,
   onNewPlaylist,
@@ -48,6 +49,8 @@ export function TrackCard({
   onPlay: () => void
   /** Line it up without interrupting what the room is already hearing. */
   onQueue?: () => void
+  /** Straight after what is playing, rather than the end of the queue. */
+  onPlayNext?: () => void
   onLike?: () => void
   onAddToPlaylist?: (playlistId: string) => void
   /** Make one and put this song in it, without leaving the song. */
@@ -129,6 +132,18 @@ export function TrackCard({
         </div>
 
         <div className="flex shrink-0 items-center">
+          {onPlayNext && (
+            <button
+              type="button"
+              onClick={onPlayNext}
+              aria-label={`Play ${track.title} next`}
+              title="Play next"
+              className="grid size-7 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/card:opacity-100"
+            >
+              <ListStart aria-hidden className="size-3.5" />
+            </button>
+          )}
+
           {onQueue && (
             <button
               type="button"

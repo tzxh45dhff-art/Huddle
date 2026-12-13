@@ -1,4 +1,4 @@
-import { Heart, ListPlus, Music4, Pause, Play } from 'lucide-react'
+import { Heart, ListEnd, ListPlus, ListStart, Music4, Pause, Play } from 'lucide-react'
 
 import {
   DropdownMenu,
@@ -32,6 +32,8 @@ export function TrackRow({
   playlists,
   onPlay,
   onLike,
+  onQueue,
+  onPlayNext,
   onAddToPlaylist,
   onRemove,
   removeLabel,
@@ -45,6 +47,10 @@ export function TrackRow({
   playlists?: Playlist[]
   onPlay: () => void
   onLike?: () => void
+  /** Join the end of the queue. */
+  onQueue?: () => void
+  /** Straight after what is playing. */
+  onPlayNext?: () => void
   onAddToPlaylist?: (playlistId: string) => void
   onRemove?: () => void
   removeLabel?: string
@@ -115,6 +121,30 @@ export function TrackRow({
       )}
 
       <div className="flex shrink-0 items-center gap-0.5">
+        {onPlayNext && (
+          <button
+            type="button"
+            onClick={onPlayNext}
+            aria-label={`Play ${track.title} next`}
+            title="Play next"
+            className="grid size-8 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/row:opacity-100"
+          >
+            <ListStart aria-hidden className="size-4" />
+          </button>
+        )}
+
+        {onQueue && (
+          <button
+            type="button"
+            onClick={onQueue}
+            aria-label={`Add ${track.title} to the end of the queue`}
+            title="Add to queue"
+            className="grid size-8 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/row:opacity-100"
+          >
+            <ListEnd aria-hidden className="size-4" />
+          </button>
+        )}
+
         {onLike && (
           <button
             type="button"

@@ -116,9 +116,10 @@ export type Queued = { item: QueueItem; items: QueueItem[] }
  * *which* one was just added. Position won't do it — two people adding at once
  * means the last row is not necessarily yours.
  */
-export function addToQueue(roomId: string, item: Omit<ResolvedSource, 'note'>) {
+/** `next` puts it directly after what is playing instead of at the end. */
+export function addToQueue(roomId: string, item: Omit<ResolvedSource, 'note'>, options: { next?: boolean } = {}) {
   return api
-    .post<Queued>(`/rooms/${roomId}/watch/queue`, item)
+    .post<Queued>(`/rooms/${roomId}/watch/queue`, options.next ? { ...item, next: true } : item)
     .then((response) => {
       announce(roomId)
       return response

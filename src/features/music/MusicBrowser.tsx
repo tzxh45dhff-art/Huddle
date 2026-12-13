@@ -172,11 +172,11 @@ export function MusicBrowser({
    * room is asked to load it immediately or leave it for later.
    */
   const enqueue = useCallback(
-    async (track: LibraryTrack, playNow: boolean) => {
+    async (track: LibraryTrack, playNow: boolean, next = false) => {
       if (!roomId) return
       setError(null)
       try {
-        const queued = await musicApi.addToQueue(roomId, toResolved(track))
+        const queued = await musicApi.addToQueue(roomId, toResolved(track), { next })
         onQueued(queued, playNow)
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Could not add that')
@@ -286,6 +286,7 @@ export function MusicBrowser({
       playlists: library.playlists,
       onPlay: () => play(track),
       onQueue: () => void enqueue(track, false),
+      onPlayNext: () => void enqueue(track, false, true),
       onLike: () => void library.toggleLike(track),
       onAddToPlaylist: (playlistId: string) => void library.addToPlaylist(playlistId, track),
       onNewPlaylist: () => {

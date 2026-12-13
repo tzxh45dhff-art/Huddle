@@ -230,10 +230,14 @@ export function attachMusicGateway(io: Server) {
       const row = await trackModel.findTrack(roomId, trackId)
       if (!row) return
 
+      const previous = music.snapshot(roomId).track?.id ?? null
       io.to(stageRoom(roomId)).emit(
         'music:state',
         music.apply(roomId, self, { action: 'load', track: toTrack(row) }),
       )
+      /* Choosing a song from the queue skips what sat ahead of it. */
+      await trackModel.retirePlayed(roomId, previous, row.id)
+      await pushQueue(roomId)
     })
 
     /**
@@ -267,16 +271,23 @@ export function attachMusicGateway(io: Server) {
       const current = music.snapshot(roomId)
       if (seq !== undefined && seq !== current.seq) return
 
-      const row =
-        direction === 'next'
-          ? await trackModel.nextTrack(roomId, current.track?.id ?? null)
-          : await trackModel.previousTrack(roomId, current.track?.id ?? null)
+      /* There is no history to step back into — the queue is only what is
+         coming — so "previous" starts this song again, as it does on a phone. */
+      if (direction === 'previous') {
+        if (current.track) io.to(stageRoom(roomId)).emit('music:state', music.apply(roomId, self, { action: 'replay' }))
+        return
+      }
+
+      const row = await trackModel.nextTrack(roomId, current.track?.id ?? null)
 
       /* Running off the end stops the room rather than looping it. */
       io.to(stageRoom(roomId)).emit(
         'music:state',
         music.apply(roomId, self, { action: 'advance', track: row ? toTrack(row) : null }),
       )
+      /* Whatever just finished is no longer coming up. */
+      await trackModel.retirePlayed(roomId, current.track?.id ?? null, row?.id ?? null)
+      await pushQueue(roomId)
     }
 
     /* A song that ends on its own loops if the room asked for it; only skipping moves on regardless. */

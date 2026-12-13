@@ -5,6 +5,7 @@ import { z } from 'zod'
 import * as libraryModel from '../models/library.model.js'
 import { lyricsFor } from '../services/lyrics.service.js'
 import * as trackModel from '../models/track.model.js'
+import * as musicState from '../services/music.service.js'
 import { MUSIC_SOURCES } from '../services/music.service.js'
 import { findAlternatives } from '../services/playlistImport.service.js'
 import { importProgress, startImport } from '../services/playlistImport.service.js'
@@ -216,6 +217,8 @@ const addBody = z.object({
   album: z.string().trim().max(200).nullable().optional(),
   artwork: z.string().trim().max(600).nullable().optional(),
   duration: z.number().int().positive().nullable().optional(),
+  /** "Play next": straight after what is playing, not the end. */
+  next: z.boolean().optional(),
 })
 
 export async function add(req: Request, res: Response) {
@@ -226,7 +229,7 @@ export async function add(req: Request, res: Response) {
     throw HttpError.badRequest(parsed.error.issues[0]?.message ?? 'Could not add that')
   }
 
-  const item = await trackModel.addTrack({
+  const track = {
     roomId,
     addedById: req.userId!,
     source: parsed.data.source,
@@ -236,7 +239,11 @@ export async function add(req: Request, res: Response) {
     album: parsed.data.album ?? null,
     artwork: parsed.data.artwork ?? null,
     duration: parsed.data.duration ?? null,
-  })
+  }
+  /* "Play next" goes straight after what is playing; a plain add joins the end. */
+  const item = parsed.data.next
+    ? await trackModel.addTrackNext(track, musicState.snapshot(roomId).track?.id ?? null)
+    : await trackModel.addTrack(track)
 
   res.status(201).json({ item, items: await trackModel.listTracks(roomId) })
 }

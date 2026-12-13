@@ -117,18 +117,18 @@ export function WatchBrowser({
     }
   }
 
-  async function add(item: ResolvedSource, playNow: boolean) {
-    const queued = await watchApi.addToQueue(roomId, item)
+  async function add(item: ResolvedSource, playNow: boolean, next = false) {
+    const queued = await watchApi.addToQueue(roomId, item, { next })
     onQueued(queued, playNow)
-    if (!playNow) setMessage({ text: `Added to Up next: ${item.title}`, error: false })
+    if (!playNow) setMessage({ text: next ? `Playing next: ${item.title}` : `Added to Up next: ${item.title}`, error: false })
   }
 
-  function choose(item: ResolvedSource, playNow: boolean) {
+  function choose(item: ResolvedSource, playNow: boolean, next = false) {
     if (playNow && current?.ref === item.ref && current.source === item.source) {
       onResume()
       return
     }
-    void perform(item.ref, () => add(item, playNow), 'Could not add this video.')
+    void perform(item.ref, () => add(item, playNow, next), 'Could not add this video.')
   }
 
   function submit(value: string, mode: 'search' | 'streaming') {
@@ -178,6 +178,7 @@ export function WatchBrowser({
         busy={disabled}
         onPlay={() => choose(item, true)}
         onQueue={() => choose(item, false)}
+        onPlayNext={() => choose(item, false, true)}
         onDelete={entry && (() => {
           deleteTrigger.current = document.activeElement as HTMLElement | null
           setPendingDelete(entry)

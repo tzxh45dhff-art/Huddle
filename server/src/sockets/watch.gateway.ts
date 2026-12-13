@@ -313,10 +313,17 @@ export function attachWatchGateway(io: Server) {
       const position = numberFrom(raw, 'position')
       const item = await toItemWithTracks(row)
       const current = watch.snapshot(roomId)
-      const state = position === undefined && current.item?.id === itemId
+      const sameItem = position === undefined && current.item?.id === itemId
+      const state = sameItem
         ? watch.apply(roomId, self, { action: 'play' })
         : watch.apply(roomId, self, { action: 'load', item, position })
       io.to(watchStageRoom(roomId)).emit('watch:state', state)
+      /* Choosing something else from the queue skips what sat ahead of it, and
+         what was playing is done with. */
+      if (!sameItem) {
+        await queueModel.retirePlayed(roomId, current.item?.id ?? null, itemId)
+        await pushQueue(roomId)
+      }
     })
 
     // A distinct, acknowledged event keeps an older server from loading
@@ -336,8 +343,13 @@ export function attachWatchGateway(io: Server) {
         if (row?.source !== 'external' || !staged.has(roomId) || !socket.connected) {
           return ack({ ok: false, error: 'Could not start this streaming title in the room.' })
         }
+        const previous = watch.snapshot(roomId).item?.id ?? null
         const state = watch.apply(roomId, self, { action: 'load', item: toItem(row), position })
         io.to(watchStageRoom(roomId)).emit('watch:state', state)
+        if (previous !== itemId) {
+          await queueModel.retirePlayed(roomId, previous, itemId)
+          await pushQueue(roomId)
+        }
         ack({ ok: true })
       } catch {
         ack({ ok: false, error: 'The server could not load the streaming title. Try again.' })
@@ -369,6 +381,8 @@ export function attachWatchGateway(io: Server) {
           item: next ? await toItemWithTracks(next) : null,
         }),
       )
+      await queueModel.retirePlayed(roomId, current.item.id, next?.id ?? null)
+      await pushQueue(roomId)
     })
 
     socket.on('disconnecting', () => {

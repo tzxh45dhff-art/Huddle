@@ -47,6 +47,52 @@ export async function addTrack(input: {
   })
 }
 
+type NewTrack = Parameters<typeof addTrack>[0]
+
+/** Put a song directly after the one playing — "play next". Front of the queue when nothing is. */
+export async function addTrackNext(input: NewTrack, afterId: string | null) {
+  const anchor = afterId
+    ? await prisma.trackItem.findFirst({ where: { id: afterId, roomId: input.roomId }, select: { position: true } })
+    : null
+  if (!anchor) {
+    const first = await prisma.trackItem.findFirst({
+      where: { roomId: input.roomId },
+      orderBy: { position: 'asc' },
+      select: { position: true },
+    })
+    return prisma.trackItem.create({ data: { ...input, position: (first?.position ?? 1) - 1 }, select: trackSelect })
+  }
+
+  const position = anchor.position + 1
+  const [, created] = await prisma.$transaction([
+    prisma.trackItem.updateMany({
+      where: { roomId: input.roomId, position: { gte: position } },
+      data: { position: { increment: 1 } },
+    }),
+    prisma.trackItem.create({ data: { ...input, position }, select: trackSelect }),
+  ])
+  return created
+}
+
+/**
+ * The queue is what is coming up, not what has been.
+ *
+ * Called when playback moves on: the song that was playing leaves, and so does
+ * anything ahead of the new one that choosing it skipped over. `upcomingId` is
+ * null when the queue has run out, and then only the finished song goes.
+ */
+export async function retirePlayed(roomId: string, previousId: string | null, upcomingId: string | null) {
+  const upcoming = upcomingId
+    ? await prisma.trackItem.findFirst({ where: { id: upcomingId, roomId }, select: { position: true } })
+    : null
+  if (upcoming) {
+    await prisma.trackItem.deleteMany({ where: { roomId, position: { lt: upcoming.position } } })
+  }
+  if (previousId && previousId !== upcomingId) {
+    await prisma.trackItem.deleteMany({ where: { id: previousId, roomId } })
+  }
+}
+
 /** Several songs onto the end of the queue, in the order given, in one go. */
 export async function addTracks(
   roomId: string,

@@ -21,6 +21,7 @@ import {
 import * as queueModel from '../models/queue.model.js'
 import { resolveSource, searchAvailable, searchYouTube } from '../services/sources.service.js'
 import { assertMembership } from '../services/room.service.js'
+import * as watchState from '../services/watch.service.js'
 import { WATCH_SOURCES } from '../services/watch.service.js'
 import { HttpError } from '../utils/HttpError.js'
 
@@ -200,6 +201,8 @@ const addBody = z.object({
   title: z.string().trim().min(1).max(300),
   duration: z.number().int().positive().nullable().optional(),
   thumbnail: z.string().trim().max(600).nullable().optional(),
+  /** "Play next": straight after what is playing, not the end. */
+  next: z.boolean().optional(),
 })
 
 export async function add(req: Request, res: Response) {
@@ -210,7 +213,7 @@ export async function add(req: Request, res: Response) {
     throw HttpError.badRequest(parsed.error.issues[0]?.message ?? 'Could not add that')
   }
 
-  const item = await queueModel.addToQueue({
+  const entry = {
     roomId,
     addedById: req.userId!,
     source: parsed.data.source,
@@ -218,7 +221,11 @@ export async function add(req: Request, res: Response) {
     title: parsed.data.title,
     duration: parsed.data.duration ?? null,
     thumbnail: parsed.data.thumbnail ?? null,
-  })
+  }
+  /* "Play next" goes straight after what is playing; a plain add joins the end. */
+  const item = parsed.data.next
+    ? await queueModel.addToQueueNext(entry, watchState.snapshot(roomId).item?.id ?? null)
+    : await queueModel.addToQueue(entry)
 
   res.status(201).json({ item, items: await queueModel.listQueue(roomId) })
 }

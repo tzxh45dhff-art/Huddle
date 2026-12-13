@@ -1,4 +1,4 @@
-import { Film, ListPlus, Play, Trash2 } from 'lucide-react'
+import { Film, ListPlus, ListStart, Play, Trash2 } from 'lucide-react'
 
 import { formatTime, type WatchItem } from '@/features/watch/types'
 import { apiUrl } from '@/lib/config'
@@ -9,13 +9,15 @@ type Playable = Pick<WatchItem, 'title' | 'thumbnail' | 'duration'> & {
   reason?: string
 }
 
-export function PosterCard({ item, current, playing, busy, onPlay, onQueue, onDelete }: {
+export function PosterCard({ item, current, playing, busy, onPlay, onQueue, onPlayNext, onDelete }: {
   item: Playable
   current: boolean
   playing: boolean
   busy: boolean
   onPlay: () => void
   onQueue: () => void
+  /** Straight after what is playing, rather than the end of Up next. */
+  onPlayNext?: () => void
   onDelete?: () => void
 }) {
   const playable = item.playable !== false
@@ -35,6 +37,7 @@ export function PosterCard({ item, current, playing, busy, onPlay, onQueue, onDe
           <h3 title={item.title}>{item.title}</h3>
           <p title={item.reason ?? item.subtitle}>{item.reason ?? item.subtitle}</p>
         </div>
+        {playable && onPlayNext && <button type="button" className="watch-icon" onClick={onPlayNext} disabled={busy} title="Play next" aria-label={`Play ${item.title} next`}><ListStart aria-hidden /></button>}
         {playable && <button type="button" className="watch-icon" onClick={onQueue} disabled={busy} title="Add to Up next" aria-label={`Add ${item.title} to Up next`}><ListPlus aria-hidden /></button>}
         {onDelete && <button type="button" className="watch-icon watch-delete" onClick={onDelete} disabled={busy}
           title="Delete from server" aria-label={`Delete ${item.title} from the server`}><Trash2 aria-hidden /></button>}
