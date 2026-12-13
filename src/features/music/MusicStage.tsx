@@ -241,24 +241,26 @@ export function MusicStage({
                 exit={{ opacity: 0, y: 20 }}
                 transition={{ duration: 0.35, ease: EASE }}
               >
-                <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-2xl">
+                {/* A pill that floats above the page rather than a strip along its
+                    edge. Its progress runs along the inside of the bottom curve. */}
+                <div className="relative mx-auto w-full max-w-[56rem] overflow-hidden rounded-full border border-white/12 bg-white/[0.07] shadow-[0_18px_44px_-18px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
                   <span
                     aria-hidden
-                    className="absolute inset-x-0 top-0 h-px bg-white/10"
+                    className="absolute inset-x-9 bottom-[5px] h-[2px] rounded-full bg-white/10"
                   />
                   <span
                     aria-hidden
-                    className="absolute left-0 top-0 h-px bg-chalk"
-                    style={{ width: `${progress}%` }}
+                    className="absolute bottom-[5px] left-9 h-[2px] rounded-full bg-chalk"
+                    style={{ width: `calc((100% - 4.5rem) * ${progress / 100})` }}
                   />
 
-                  <div className="flex items-center gap-3 p-2.5">
+                  <div className="flex items-center gap-3 py-2.5 pl-2.5 pr-4">
                     <button
                       type="button"
                       onClick={() => setExpanded(true)}
                       className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
                     >
-                      <span className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-inset ring-white/10">
+                      <span className="relative size-11 shrink-0 overflow-hidden rounded-full bg-white/[0.06] ring-1 ring-inset ring-white/10">
                         {track.artwork ? (
                           <img src={track.artwork} alt="" className="size-full object-cover" />
                         ) : (
