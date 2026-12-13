@@ -38,16 +38,41 @@ type Corner = 'tl' | 'tr' | 'bl' | 'br'
 
 const STORE_KEY = 'syncroom.call.pip'
 
-type Stored = { corner: Corner; large: boolean }
+type Stored = { corner: Corner; width: number }
+
+/** The smallest the tile may be dragged to, and the width it starts at. */
+const MIN_WIDTH = 150
+const DEFAULT_WIDTH = 172
+/** The tile keeps this shape however it is resized — the same one the video is cropped to. */
+const ASPECT = 0.65
+
+/**
+ * Widest it can be right now: as wide as the screen allows, and no taller
+ * than the screen either. "As big as you want" still has to fit on the page.
+ */
+function maxWidth() {
+  return Math.max(
+    MIN_WIDTH,
+    Math.min(window.innerWidth - MARGIN * 2, (window.innerHeight - MARGIN * 2) / ASPECT),
+  )
+}
+
+const clampWidth = (width: number) => Math.round(Math.min(Math.max(width, MIN_WIDTH), maxWidth()))
 
 function readStored(): Stored {
   try {
     const raw = localStorage.getItem(STORE_KEY)
-    if (raw) return JSON.parse(raw) as Stored
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Stored> & { large?: boolean }
+      const corner = parsed.corner ?? 'br'
+      /* An older save only knew "small" or "large". */
+      const width = typeof parsed.width === 'number' ? parsed.width : parsed.large ? 320 : DEFAULT_WIDTH
+      return { corner, width }
+    }
   } catch {
     /* Private mode, or a value from an older shape. Defaults are fine. */
   }
-  return { corner: 'br', large: false }
+  return { corner: 'br', width: DEFAULT_WIDTH }
 }
 
 /**
@@ -186,16 +211,17 @@ export function FloatingCall({
   const host = useFullscreenHost()
 
   const [stored, setStored] = useState<Stored>(readStored)
-  const large = stored.large
+  const width = clampWidth(stored.width)
+  const large = width >= 300
 
   /* Kept in a ref as well, because the pointer handlers below run outside the
      render cycle and must not close over a stale position. */
   const point = useRef({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
+  /* True while the corner handle is held, for the same no-transition reason as dragging. */
+  const [resizing, setResizing] = useState(false)
 
-  const size = large
-    ? { width: 320, height: 208 }
-    : { width: 172, height: 116 }
+  const size = { width, height: Math.round(width * ASPECT) }
 
   const place = useCallback(
     (x: number, y: number) => {
@@ -304,6 +330,69 @@ export function FloatingCall({
     node.addEventListener('pointercancel', onUp)
   }
 
+  /*
+   * Resizing from the corner furthest from where it is parked.
+   *
+   * The tile is anchored to a screen corner, so the opposite corner is the one
+   * with room to grow into — dragging it outward makes the tile bigger while
+   * the anchored corner stays exactly where it is. Written straight to the
+   * element like the drag is, and committed to state only on release.
+   */
+  const onResizeDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    const handle = event.currentTarget
+    const node = shell.current
+    if (!node) return
+
+    const startX = event.clientX
+    const startY = event.clientY
+    const startWidth = width
+    const growsLeft = stored.corner.endsWith('r')
+    const growsUp = stored.corner.startsWith('b')
+    let latest = startWidth
+
+    handle.setPointerCapture(event.pointerId)
+    setResizing(true)
+
+    const onMove = (move: PointerEvent) => {
+      const dx = (move.clientX - startX) * (growsLeft ? -1 : 1)
+      const dy = (move.clientY - startY) * (growsUp ? -1 : 1)
+      /* Whichever of the two motions asks for more wins, so a diagonal pull
+         feels like pulling the corner rather than choosing an axis. */
+      latest = clampWidth(startWidth + Math.max(dx, dy / ASPECT))
+      const height = Math.round(latest * ASPECT)
+      node.style.width = `${latest}px`
+      node.style.height = `${height}px`
+      const { x, y } = cornerToPoint(stored.corner, latest, height)
+      place(x, y)
+    }
+
+    const onUp = () => {
+      handle.releasePointerCapture(event.pointerId)
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', onUp)
+      handle.removeEventListener('pointercancel', onUp)
+      setResizing(false)
+      setStored((current) => ({ ...current, width: latest }))
+    }
+
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', onUp)
+    handle.addEventListener('pointercancel', onUp)
+  }
+
+  /* The same thing from the keyboard: + and − on the handle. */
+  const onResizeKey = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const grow = ['+', '=', 'ArrowUp', 'ArrowRight'].includes(event.key)
+    const shrink = ['-', '_', 'ArrowDown', 'ArrowLeft'].includes(event.key)
+    if (!grow && !shrink) return
+    event.preventDefault()
+    event.stopPropagation()
+    setStored((current) => ({ ...current, width: clampWidth(current.width * (grow ? 1.12 : 1 / 1.12)) }))
+  }
+
   /* Arrow keys move it corner to corner for anyone not using a pointer. */
   const onKeyDown = (event: React.KeyboardEvent) => {
     const map: Record<string, Corner> = {
@@ -335,12 +424,12 @@ export function FloatingCall({
       onKeyDown={onKeyDown}
       style={{ width: size.width, height: size.height }}
       className={cn(
-        'fixed left-0 top-0 z-[140] overflow-hidden rounded-2xl bg-deep outline-none',
+        'group fixed left-0 top-0 z-[140] overflow-hidden rounded-2xl bg-deep outline-none',
         'shadow-[0_18px_50px_-12px_rgb(0_0_0/0.75),0_2px_10px_-2px_rgb(0_0_0/0.6)]',
         'ring-1 ring-inset ring-white/[0.12] focus-visible:ring-2 focus-visible:ring-signal',
         /* No transition while dragging — the finger is the animation. It is
            only wanted for the snap afterwards, and for resizing. */
-        dragging
+        dragging || resizing
           ? 'cursor-grabbing touch-none select-none'
           : 'cursor-grab touch-none select-none transition-[width,height,transform] duration-300 ease-glass',
       )}
@@ -394,7 +483,7 @@ export function FloatingCall({
         <button
           type="button"
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => setStored((current) => ({ ...current, large: !current.large }))}
+          onClick={() => setStored((current) => ({ ...current, width: clampWidth(current.width < 300 ? 360 : DEFAULT_WIDTH) }))}
           aria-label={large ? 'Shrink' : 'Enlarge'}
           className="grid size-6 place-items-center rounded-full bg-black/60 text-chalk backdrop-blur-sm transition-colors hover:bg-black/80"
         >
@@ -410,6 +499,35 @@ export function FloatingCall({
           <X aria-hidden className="size-3" />
         </button>
       </div>
+
+      {/* The grip sits on the corner away from the screen edge it is parked
+          against, which is the one direction it can grow in. */}
+      <button
+        type="button"
+        onPointerDown={onResizeDown}
+        onKeyDown={onResizeKey}
+        aria-label="Resize video. Drag the corner, or press plus and minus."
+        title="Drag to resize"
+        className={cn(
+          'absolute grid size-7 place-items-center rounded-full text-chalk/80 opacity-0 outline-none transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-signal group-hover:opacity-100',
+          stored.corner.startsWith('b') ? 'top-1' : 'bottom-1',
+          stored.corner.endsWith('r') ? 'left-1' : 'right-1',
+          /* Diagonal cursor that matches which corner it is. */
+          (stored.corner === 'br' || stored.corner === 'tl') ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
+          resizing && 'opacity-100',
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'block size-3 border-chalk/90',
+            stored.corner === 'br' && 'rounded-tl-md border-l-2 border-t-2',
+            stored.corner === 'bl' && 'rounded-tr-md border-r-2 border-t-2',
+            stored.corner === 'tr' && 'rounded-bl-md border-b-2 border-l-2',
+            stored.corner === 'tl' && 'rounded-br-md border-b-2 border-r-2',
+          )}
+        />
+      </button>
 
       {watchWindowFailed && (
         <span role="status" className="absolute inset-x-1 top-8 rounded bg-black/85 p-1 text-center text-[0.65rem] text-chalk">
