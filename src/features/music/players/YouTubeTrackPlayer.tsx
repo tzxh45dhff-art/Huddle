@@ -46,7 +46,8 @@ export function YouTubeTrackPlayer({
   volume: number
   onHandle: (handle: AudioHandle | null) => void
   onEnded: () => void
-  onError: (message: string) => void
+  /** `code` is YouTube's own number, so a caller can tell "blocked here" from "broke". */
+  onError: (message: string, code?: number) => void
   onDuration: (seconds: number) => void
 }) {
   const mount = useRef<HTMLDivElement>(null)
@@ -170,7 +171,7 @@ export function YouTubeTrackPlayer({
               onError: ({ data }) => {
                 if (disposed) return
                 try {
-                  errorRef.current(youtubeError(data))
+                  errorRef.current(youtubeError(data), data)
                 } catch {
                   /* As above. */
                 }

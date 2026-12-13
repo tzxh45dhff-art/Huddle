@@ -40,6 +40,20 @@ export function searchTracks(roomId: string, query: string) {
     .then((response) => response.results)
 }
 
+/** Another upload of a song whose queued video will not embed. Null when there is none. */
+export function findAlternative(
+  roomId: string,
+  song: { title: string; artist: string | null; duration: number | null },
+  skip: string[],
+) {
+  const query = new URLSearchParams({ title: song.title, skip: skip.join(',') })
+  if (song.artist) query.set('artist', song.artist)
+  if (song.duration) query.set('duration', String(song.duration))
+  return api
+    .get<{ track: ResolvedTrack | null }>(`/rooms/${roomId}/music/alternative?${query}`)
+    .then((response) => response.track)
+}
+
 export function resolveInput(roomId: string, input: string) {
   return api
     .post<{ resolved: ResolvedTrack }>(`/rooms/${roomId}/music/resolve`, { input })

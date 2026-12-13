@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { parsePlaylistLink, pickMatch } from '../src/services/playlistImport.service.js'
+import { parsePlaylistLink, pickMatch, pickMatches } from '../src/services/playlistImport.service.js'
 import type { SearchResult } from '../src/services/sources.service.js'
 
 const r = (id: string, title: string, channel: string, duration?: number): SearchResult => ({
@@ -59,6 +59,20 @@ describe('matching a song on YouTube Music', () => {
 
   it('gives up rather than take a recording of a very different length', () => {
     assert.equal(pickMatch([r('mix', 'Blinding Lights', 'The Weeknd', 3600)], wanted), null)
+  })
+
+  it('lists the next-best matches too, so a blocked one can be replaced', () => {
+    const list = pickMatches(
+      [
+        r('best', 'Blinding Lights', 'The Weeknd', 201),
+        r('other', 'Blinding Lights (Official Audio)', 'The Weeknd', 200),
+        r('mix', 'Blinding Lights (10 hour loop)', 'The Weeknd', 36000),
+      ],
+      wanted,
+    )
+    assert.equal(list[0]?.id, 'best')
+    assert.ok(list.some((hit) => hit.id === 'other'))
+    assert.ok(!list.some((hit) => hit.id === 'mix'), 'a recording of a very different length is never offered')
   })
 
   it('takes the top result when the service gave no length', () => {

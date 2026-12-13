@@ -6,6 +6,7 @@ import * as libraryModel from '../models/library.model.js'
 import { lyricsFor } from '../services/lyrics.service.js'
 import * as trackModel from '../models/track.model.js'
 import { MUSIC_SOURCES } from '../services/music.service.js'
+import { findAlternatives } from '../services/playlistImport.service.js'
 import { importProgress, startImport } from '../services/playlistImport.service.js'
 import { announcePlaylists } from '../sockets/music.gateway.js'
 import { rankSongs, uploadKind } from '../services/musicRank.js'
@@ -442,4 +443,23 @@ export async function reorder(req: Request, res: Response) {
   if (!parsed.success) throw HttpError.badRequest('Could not reorder the queue')
 
   res.json({ items: await trackModel.reorderTracks(roomId, parsed.data.ids) })
+}
+
+/**
+ * Another upload of the same song, for when the one queued will not play here.
+ *
+ * Asked by the player after YouTube refuses to embed a video. `skip` lists the
+ * ids already tried so the answer is always something new.
+ */
+export async function alternative(req: Request, res: Response) {
+  await gate(req)
+
+  const title = typeof req.query.title === 'string' ? req.query.title.trim() : ''
+  if (!title) throw HttpError.badRequest('Which song?')
+  const artist = typeof req.query.artist === 'string' && req.query.artist.trim() ? req.query.artist.trim() : null
+  const seconds = Number(req.query.duration)
+  const skip = typeof req.query.skip === 'string' ? req.query.skip.split(',').filter(Boolean) : []
+
+  const found = await findAlternatives({ title, artist, duration: Number.isFinite(seconds) && seconds > 0 ? seconds : null }, skip)
+  res.json({ track: found })
 }

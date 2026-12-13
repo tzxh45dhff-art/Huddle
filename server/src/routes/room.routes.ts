@@ -60,6 +60,7 @@ roomRoutes.delete('/:id/watch/queue/:itemId', asyncHandler(watchController.remov
 /* Music: the listening queue and its lookups. Playback is on the socket. */
 roomRoutes.get('/:id/music', asyncHandler(musicController.capabilities))
 roomRoutes.get('/:id/music/search', asyncHandler(musicController.search))
+roomRoutes.get('/:id/music/alternative', asyncHandler(musicController.alternative))
 roomRoutes.post('/:id/music/resolve', asyncHandler(musicController.resolve))
 roomRoutes.post('/:id/music/upload', memberFirst, receiveAudio, asyncHandler(musicController.upload))
 roomRoutes.get('/:id/music/library', asyncHandler(musicController.library))

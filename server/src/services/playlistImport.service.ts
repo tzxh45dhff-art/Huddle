@@ -1,3 +1,4 @@
+import { playableInEmbed } from './embedCheck.js'
 import { rankSongs } from './musicRank.js'
 import { searchViaPiped, type SearchResult } from './sources.service.js'
 import { cleanTrackName } from './trackName.js'
@@ -225,6 +226,26 @@ export function pickMatch(results: SearchResult[], wanted: ExternalTrack): Searc
 }
 
 /**
+ * Every plausible match for a song, best first.
+ *
+ * The same ranking and the same length sanity check as `pickMatch`, kept as a
+ * list so a caller can move on to the next when the first turns out not to be
+ * playable.
+ */
+export function pickMatches(results: SearchResult[], wanted: ExternalTrack, limit = 4): SearchResult[] {
+  const first = pickMatch(results, wanted)
+  if (!first) return []
+  const query = [wanted.title, wanted.artist].filter(Boolean).join(' ')
+  const sane = rankSongs(results, query)
+    .slice(0, 8)
+    .filter((result) => {
+      if (!wanted.duration || !result.duration) return true
+      return Math.abs(result.duration - wanted.duration) <= Math.max(45, wanted.duration * 0.35)
+    })
+  return [first, ...sane.filter((result) => result.id !== first.id)].slice(0, limit)
+}
+
+/**
  * Look one song up.
  *
  * Keyless search only, on purpose: a hundred-song import through the API key
@@ -242,8 +263,18 @@ export async function findOnYouTube(wanted: ExternalTrack): Promise<MatchedTrack
     } catch {
       continue
     }
-    const hit = pickMatch(results, wanted)
-    if (!hit) continue
+    const candidates = pickMatches(results, wanted)
+    if (candidates.length === 0) continue
+
+    /* The first one YouTube will actually play in a page like ours. If none
+       confirms, the best match still goes in — the player recovers from there. */
+    let hit = candidates[0]!
+    for (const candidate of candidates) {
+      if (await playableInEmbed(candidate.id)) {
+        hit = candidate
+        break
+      }
+    }
 
     const named = cleanTrackName(hit.title, hit.channel)
     return {
@@ -258,6 +289,50 @@ export async function findOnYouTube(wanted: ExternalTrack): Promise<MatchedTrack
     }
   }
   return null
+}
+
+/**
+ * A different upload of a song that already failed to play.
+ *
+ * Skips every id in `skip`, and returns the first remaining candidate YouTube
+ * does not say is blocked from embedding. Null when there is nothing left.
+ */
+export async function findAlternatives(wanted: ExternalTrack, skip: string[]): Promise<MatchedTrack | null> {
+  const query = [wanted.artist?.split(',')[0], wanted.title].filter(Boolean).join(' ')
+  const tried = new Set(skip)
+  /* A stand-in must still be this artist's recording — a cover of the same
+     title by somebody else would play, and be the wrong song. */
+  const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const artist = wanted.artist ? plain(wanted.artist.split(',')[0]!.trim()) : null
+
+  for (const music of [true, false]) {
+    let results: SearchResult[]
+    try {
+      results = await searchViaPiped(query, music)
+    } catch {
+      continue
+    }
+    for (const candidate of pickMatches(results, wanted, 8)) {
+      if (tried.has(candidate.id)) continue
+      tried.add(candidate.id)
+      if (artist && !plain(`${candidate.channel} ${candidate.title}`).includes(artist)) continue
+      if (await playableInEmbed(candidate.id)) return toMatched(candidate, wanted)
+    }
+  }
+  return null
+}
+
+function toMatched(hit: SearchResult, wanted: ExternalTrack): MatchedTrack {
+  const named = cleanTrackName(hit.title, hit.channel)
+  return {
+    source: 'youtube',
+    ref: hit.id,
+    title: wanted.title || named.title,
+    artist: wanted.artist ?? named.artist,
+    album: null,
+    artwork: hit.thumbnail,
+    duration: hit.duration ?? wanted.duration,
+  }
 }
 
 /* ── The import itself ────────────────────────────────────────────────── */

@@ -49,6 +49,8 @@ const MUSIC_DRIFT: DriftTuning = { hard: 0.7, hardCoarse: 2.5, soft: 0.25, nudge
  * call — a feature you can walk away from and come back to cannot be owned by
  * the thing you walked away from.
  */
+const STAND_IN_KEY = 'huddle.music.standIns'
+
 export function MusicProvider({
   roomId,
   /** False while the watch stage is up — see `paused` below. */
@@ -105,6 +107,7 @@ export function MusicProvider({
   useEffect(() => {
     setError(null)
   }, [track?.id])
+
 
   useEffect(() => {
     setAnalyserSource(handle?.getAnalyserSource() ?? null)
@@ -273,9 +276,68 @@ export function MusicProvider({
    * one moment the whole session is genuinely being torn down.
    */
   const [stickyYouTubeRef, setStickyYouTubeRef] = useState<string | null>(null)
+
+  /*
+   * Songs YouTube would not play here, and the upload used in their place.
+   *
+   * Kept on this device only: the queue still names the original, so a person
+   * in a country where it plays carries on with that one, and nobody's queue
+   * is rewritten behind their back. Remembered across reloads so the same
+   * song does not fail first every time.
+   */
+  const [stand, setStand] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STAND_IN_KEY) ?? '{}') as Record<string, string>
+    } catch {
+      return {}
+    }
+  })
+  const tried = useRef(new Map<string, string[]>())
+  const playedRef = track?.source === 'youtube' ? (stand[track.ref] ?? track.ref) : null
   useEffect(() => {
-    if (track?.source === 'youtube') setStickyYouTubeRef(track.ref)
-  }, [track?.source, track?.ref])
+    if (playedRef) setStickyYouTubeRef(playedRef)
+  }, [playedRef])
+
+  /* YouTube's "this one can't be embedded" family: the song is fine, this upload is not. */
+  const BLOCKED = [5, 100, 101, 150]
+  const onPlayerError = useCallback(
+    (message: string, code?: number) => {
+      if (!roomId || !track || track.source !== 'youtube' || code === undefined || !BLOCKED.includes(code)) {
+        setError(message)
+        return
+      }
+      const failed = playedRef ?? track.ref
+      const before = tried.current.get(track.ref) ?? [track.ref]
+      const skip = [...new Set([...before, failed])]
+      tried.current.set(track.ref, skip)
+      if (skip.length > 4) {
+        setError(message)
+        return
+      }
+
+      setError('That upload will not play here — finding another one…')
+      musicApi
+        .findAlternative(roomId, { title: track.title, artist: track.artist, duration: track.duration }, skip)
+        .then((found) => {
+          if (!found) {
+            setError(message)
+            return
+          }
+          setError(null)
+          setStand((current) => {
+            const next = { ...current, [track.ref]: found.ref }
+            try {
+              localStorage.setItem(STAND_IN_KEY, JSON.stringify(next))
+            } catch {
+              /* A full or blocked store only means it is looked up again next time. */
+            }
+            return next
+          })
+        })
+        .catch(() => setError(message))
+    },
+    [roomId, track, playedRef],
+  )
   useEffect(() => {
     setStickyYouTubeRef(null)
   }, [roomId])
@@ -419,7 +481,7 @@ export function MusicProvider({
             volume={volume}
             onHandle={setHandle}
             onEnded={onEnded}
-            onError={setError}
+            onError={onPlayerError}
             onDuration={onDuration}
           />
         )}
