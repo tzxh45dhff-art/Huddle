@@ -44,6 +44,9 @@ const LADDER = [
   { width: 854, bitrate: 600_000 },
 ]
 
+/** The picture for a source that has to be encoded rather than copied. */
+const ENCODED_TOP = { width: 1280, bitrate: 3_000_000 }
+
 /**
  * The best H.264 encoder this machine actually has.
  *
@@ -67,7 +70,7 @@ function h264Encoder(): Promise<string> {
   return encoderProbe
 }
 
-export type AudioTrack = { index: number; language: string; label: string }
+export type AudioTrack = { index: number; language: string; label: string; codec: string }
 export type SubtitleTrack = { index: number; language: string; label: string; codec: string }
 
 export type ProbeResult = {
@@ -166,6 +169,7 @@ export async function probe(input: string): Promise<ProbeResult> {
         index: position,
         language,
         label: LANGUAGE_NAMES[language] ?? (language === 'und' ? `Track ${position + 1}` : language),
+        codec: stream.codec_name ?? 'unknown',
       } satisfies AudioTrack
     })
 
@@ -311,8 +315,8 @@ export async function extractSubtitles(input: string, outDir: string, tracks: Su
  * Codecs a browser can play once they are inside an HLS segment.
  *
  * The remux only works because the source already holds these. Anything else
- * — HEVC, AC-3, DTS, which ordinary film rips are full of — has to be encoded,
- * and the caller is told rather than left with segments no one can play.
+ * — HEVC, AC-3, DTS, which ordinary film rips are full of — is encoded by
+ * `toHls` instead of copied, so nobody is left with segments no one can play.
  */
 const COPYABLE_VIDEO = new Set(['h264'])
 
@@ -341,12 +345,22 @@ export async function toHls(
 ) {
   const probed = await probe(input)
 
-  if (!canRemux(probed)) {
-    throw new Error(
-      `This file is ${probed.videoCodec ?? 'an unknown codec'}, which can't be repackaged without re-encoding. Convert it to H.264 first.`,
-    )
-  }
+  if (probed.videoCodec === null) throw new Error('That file has no video track')
   if (probed.audio.length === 0) throw new Error('That file has no audio track')
+
+  /*
+   * A source a browser cannot play as it stands — HEVC is what phones and
+   * most film rips produce — is encoded instead of copied.
+   *
+   * It used to be refused with "convert it to H.264 first", which left that
+   * upload playing as the raw file over a home connection, the exact thing
+   * this exists to avoid. The picture is brought down to at most 720p wide
+   * for that: three encodes of a 1080p feature at once is too much for a
+   * small machine, and the person asking for a smooth film on a slow line is
+   * not the person who will miss the extra pixels.
+   */
+  const reencode = !canRemux(probed)
+  const topWidth = Math.min(probed.width ?? ENCODED_TOP.width, ENCODED_TOP.width)
 
   /*
    * Each variant's directory name.
@@ -370,9 +384,12 @@ export async function toHls(
    * probed the rung is kept, and the `min(…,iw)` in the scaler below is what
    * guarantees it still cannot upscale.
    */
-  const fallbacks = LADDER.filter((rung) => probed.width === null || rung.width < probed.width)
-  /* Rung 0 is the untouched source; the rest follow in descending quality. */
-  const videoRungs = [null, ...fallbacks]
+  const fallbacks = LADDER.filter((rung) =>
+    reencode ? rung.width < topWidth : probed.width === null || rung.width < probed.width,
+  )
+  /* Rung 0 is the untouched source — or, for one that cannot be copied, the
+     best encode of it; the rest follow in descending quality. */
+  const videoRungs = [reencode ? { width: topWidth, bitrate: ENCODED_TOP.bitrate } : null, ...fallbacks]
   const encoder = await h264Encoder()
 
   /*
@@ -384,7 +401,7 @@ export async function toHls(
    * the encoders onto it means all the rungs agree about where segments
    * start, instead of drifting steadily apart over the length of a film.
    */
-  const gop = await keyframeInterval(input)
+  const gop = reencode ? null : await keyframeInterval(input)
   const segmentSeconds = gop
     ? Number((Math.ceil(SEGMENT_SECONDS / gop) * gop).toFixed(3))
     : SEGMENT_SECONDS
@@ -454,6 +471,17 @@ export async function toHls(
     ]
   })
 
+  /*
+   * AAC passes straight through, shared by every rung. Anything else — AC-3
+   * and DTS are what film rips carry — is not something a browser will decode
+   * inside an HLS segment, so that track is encoded to stereo AAC.
+   */
+  const audioArgs = probed.audio.flatMap((track, position) =>
+    track.codec === 'aac'
+      ? [`-c:a:${position}`, 'copy']
+      : [`-c:a:${position}`, 'aac', `-b:a:${position}`, '160k', `-ac:a:${position}`, '2'],
+  )
+
   const args = [
     '-hide_banner',
     '-nostdin',
@@ -464,10 +492,7 @@ export async function toHls(
     ...videoRungs.flatMap(() => ['-map', '0:v:0']),
     ...probed.audio.flatMap((track) => ['-map', `0:a:${track.index}`]),
     ...videoArgs,
-    /* Audio is already AAC and is shared by every rung, so it is copied once
-       and never re-encoded. */
-    '-c:a',
-    'copy',
+    ...audioArgs,
     '-f',
     'hls',
     '-hls_time',
