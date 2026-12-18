@@ -1,4 +1,4 @@
-import { Heart, ListEnd, ListPlus, ListStart, Music4, Pause, Play, Plus } from 'lucide-react'
+import { Heart, ListEnd, ListPlus, ListStart, MoreHorizontal, Music4, Pause, Play, Plus } from 'lucide-react'
 
 import {
   DropdownMenu,
@@ -17,8 +17,9 @@ import { cn } from '@/lib/utils'
  * The artwork does the identifying — people recognise a cover long before they
  * finish reading a title, which is the whole argument for a grid over a list
  * once songs have art. Everything else is subordinate to it: two lines of text
- * beneath, and controls that only surface on approach so a wall of these stays
- * quiet.
+ * beneath. With a mouse, quick actions float over the cover on hover; on a
+ * touch screen, where nothing hovers, one ⋯ button stays visible and holds
+ * them all — so a narrow phone card never squeezes the title out.
  *
  * The play affordance sits *on* the cover rather than beside it, so the target
  * is the thing you were already looking at.
@@ -58,6 +59,8 @@ export function TrackCard({
   onRemove?: () => void
   removeLabel?: string
 }) {
+  const hasMenu = Boolean(onPlayNext || onQueue || onLike || onAddToPlaylist || onRemove)
+
   return (
     <div className="group/card relative flex flex-col">
       <button
@@ -113,7 +116,48 @@ export function TrackCard({
         </span>
       </button>
 
-      <div className="flex items-start gap-1 px-0.5 pt-2.5">
+      {/*
+        Quick actions for a mouse: they float over the cover on hover, so the
+        title underneath keeps its full width. Touch screens have no hover, so
+        there they are left out and the ⋯ menu below carries everything.
+      */}
+      {(onPlayNext || onQueue || onLike) && (
+        <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-full bg-black/70 p-0.5 opacity-0 ring-1 ring-white/10 transition-opacity duration-200 group-hover/card:pointer-events-auto group-hover/card:opacity-100 group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 [@media(hover:none)]:hidden">
+          {onPlayNext && (
+            <button
+              type="button"
+              onClick={onPlayNext}
+              aria-label={`Play ${track.title} next`}
+              className={quickButton}
+            >
+              <ListStart aria-hidden className="size-3.5" />
+            </button>
+          )}
+          {onQueue && (
+            <button
+              type="button"
+              onClick={onQueue}
+              aria-label={`Add ${track.title} to the queue`}
+              className={quickButton}
+            >
+              <ListEnd aria-hidden className="size-3.5" />
+            </button>
+          )}
+          {onLike && (
+            <button
+              type="button"
+              onClick={onLike}
+              aria-label={liked ? `Remove ${track.title} from liked` : `Like ${track.title}`}
+              aria-pressed={liked}
+              className={cn(quickButton, liked && 'text-signal-bright')}
+            >
+              <Heart aria-hidden className={cn('size-3.5', liked && 'fill-current')} />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-start gap-0.5 px-0.5 pt-2.5">
         <div className="min-w-0 flex-1">
           <p
             className={cn(
@@ -131,114 +175,108 @@ export function TrackCard({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center">
-          {onPlayNext && (
-            <button
-              type="button"
-              onClick={onPlayNext}
-              aria-label={`Play ${track.title} next`}
-              title="Play next"
-              className="grid size-7 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/card:opacity-100"
-            >
-              <ListStart aria-hidden className="size-3.5" />
-            </button>
-          )}
+        {/* A filled heart is state, so it always shows; tapping it unlikes. */}
+        {onLike && liked && (
+          <button
+            type="button"
+            onClick={onLike}
+            aria-label={`Remove ${track.title} from liked`}
+            aria-pressed
+            className="-mr-1 grid size-8 shrink-0 place-items-center rounded-full text-signal-bright outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+          >
+            <Heart aria-hidden className="size-3.5 fill-current" />
+          </button>
+        )}
 
-          {onQueue && (
-            <button
-              type="button"
-              onClick={onQueue}
-              aria-label={`Add ${track.title} to the queue`}
-              className="grid size-7 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/card:opacity-100"
-            >
-              <ListEnd aria-hidden className="size-3.5" />
-            </button>
-          )}
-
-          {onLike && (
-            <button
-              type="button"
-              onClick={onLike}
-              aria-label={liked ? `Remove ${track.title} from liked` : `Like ${track.title}`}
-              aria-pressed={liked}
-              className={cn(
-                'grid size-7 place-items-center rounded-full outline-none transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal',
-                /* A filled heart is state and always shows; an empty one is an
-                   offer, and only appears on approach. */
-                liked
-                  ? 'text-signal-bright'
-                  : 'text-dusk opacity-0 hover:text-chalk focus-visible:opacity-100 group-hover/card:opacity-100',
+        {hasMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`More for ${track.title}`}
+                className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-full text-dusk outline-none transition-all duration-200 hover:bg-white/[0.06] hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal active:scale-90 data-[state=open]:bg-white/[0.08] data-[state=open]:text-chalk data-[state=open]:opacity-100 md:opacity-0 md:group-hover/card:opacity-100 [@media(hover:none)]:opacity-100"
+              >
+                <MoreHorizontal aria-hidden className="size-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" collisionPadding={12} className="min-w-56">
+              {onPlayNext && (
+                <DropdownMenuItem onSelect={onPlayNext} className="cursor-pointer">
+                  <ListStart aria-hidden className="size-3.5" />
+                  <span>Play next</span>
+                </DropdownMenuItem>
               )}
-            >
-              <Heart aria-hidden className={cn('size-3.5', liked && 'fill-current')} />
-            </button>
-          )}
+              {onQueue && (
+                <DropdownMenuItem onSelect={onQueue} className="cursor-pointer">
+                  <ListEnd aria-hidden className="size-3.5" />
+                  <span>Add to queue</span>
+                </DropdownMenuItem>
+              )}
+              {onLike && (
+                <DropdownMenuItem onSelect={onLike} className="cursor-pointer">
+                  <Heart aria-hidden className={cn('size-3.5', liked && 'fill-current text-signal-bright')} />
+                  <span>{liked ? 'Remove from liked' : 'Like'}</span>
+                </DropdownMenuItem>
+              )}
 
-          {/*
-            Always offered, even with no playlists yet.
-            Hiding it until one existed meant the first playlist could only be
-            made from the Playlists tab — so the answer to "save this song"
-            was to leave the song, create a list, and come back and find it
-            again.
-          */}
-          {onAddToPlaylist && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Add ${track.title} to a playlist`}
-                  className="grid size-7 place-items-center rounded-full text-dusk opacity-0 outline-none transition-all duration-200 hover:text-chalk focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal group-hover/card:opacity-100 data-[state=open]:opacity-100"
-                >
-                  <ListPlus aria-hidden className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-56">
-                <DropdownMenuLabel>Add to playlist</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-
-                {onNewPlaylist && (
-                  <DropdownMenuItem onSelect={onNewPlaylist} className="cursor-pointer">
-                    <Plus aria-hidden className="size-3.5" />
-                    <span>New playlist…</span>
-                  </DropdownMenuItem>
-                )}
-
-                {(playlists?.length ?? 0) > 0 && onNewPlaylist && <DropdownMenuSeparator />}
-
-                {(playlists ?? []).map((playlist) => (
-                  <DropdownMenuItem
-                    key={playlist.id}
-                    onSelect={() => onAddToPlaylist(playlist.id)}
-                    className="cursor-pointer"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
-                    {/* Whose list it is — these are shared with the room, so
-                        the name alone does not say enough. */}
-                    <span className="ml-2 shrink-0 text-[0.7rem] text-dusk">
-                      {playlist.createdBy.name}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-                {onRemove && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onSelect={onRemove}
-                      className="cursor-pointer"
-                      variant="destructive"
-                    >
-                      {removeLabel ?? 'Remove'}
+              {/*
+                Always offered, even with no playlists yet.
+                Hiding it until one existed meant the first playlist could only be
+                made from the Playlists tab — so the answer to "save this song"
+                was to leave the song, create a list, and come back and find it
+                again.
+              */}
+              {onAddToPlaylist && (
+                <>
+                  {(onPlayNext || onQueue || onLike) && <DropdownMenuSeparator />}
+                  <DropdownMenuLabel>Add to playlist</DropdownMenuLabel>
+                  {onNewPlaylist && (
+                    <DropdownMenuItem onSelect={onNewPlaylist} className="cursor-pointer">
+                      <Plus aria-hidden className="size-3.5" />
+                      <span>New playlist…</span>
                     </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
+                  )}
+                  {(playlists ?? []).map((playlist) => (
+                    <DropdownMenuItem
+                      key={playlist.id}
+                      onSelect={() => onAddToPlaylist(playlist.id)}
+                      className="cursor-pointer"
+                    >
+                      <ListPlus aria-hidden className="size-3.5" />
+                      <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
+                      {/* Whose list it is — these are shared with the room, so
+                          the name alone does not say enough. */}
+                      <span className="ml-2 shrink-0 text-[0.7rem] text-dusk">
+                        {playlist.createdBy.name}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+
+              {onRemove && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={onRemove}
+                    className="cursor-pointer"
+                    variant="destructive"
+                  >
+                    {removeLabel ?? 'Remove'}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </div>
   )
 }
+
+/** The round buttons in the hover strip over the cover. */
+const quickButton =
+  'grid size-7 place-items-center rounded-full text-chalk/80 outline-none transition-colors duration-150 hover:bg-white/10 hover:text-chalk focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-signal active:scale-90'
 
 /** The shared grid every collection of cards sits in. */
 export function TrackGrid({ children }: { children: React.ReactNode }) {
