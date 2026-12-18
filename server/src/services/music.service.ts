@@ -38,6 +38,7 @@ export const MUSIC_ACTIONS = [
   'singalong',
   'loop',
   'replay',
+  'swap',
 ] as const
 export type MusicAction = (typeof MUSIC_ACTIONS)[number]
 
@@ -227,6 +228,12 @@ export type MusicControl =
   | { action: 'loop'; mode: LoopMode }
   /** The song ended with looping on: back to the start, for everyone. */
   | { action: 'replay' }
+  /**
+   * The YouTube upload playing was refused on somebody's device, and they
+   * found another upload of the same recording. The whole room moves to it
+   * at the same moment in the song, so nobody is left on a different video.
+   */
+  | { action: 'swap'; ref: string; duration: number | null }
 
 function clampPosition(state: Session, seconds: number) {
   if (!Number.isFinite(seconds)) return state.position
@@ -289,6 +296,14 @@ export function apply(
       state.playing = state.track !== null
       state.at = now
       if (state.loop === 'once') state.loop = 'off'
+      break
+    }
+
+    case 'swap': {
+      if (!state.track) break
+      state.position = project(state)
+      state.track = { ...state.track, ref: control.ref, duration: control.duration ?? state.track.duration }
+      state.at = now
       break
     }
 

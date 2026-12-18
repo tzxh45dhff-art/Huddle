@@ -36,23 +36,22 @@ const VOLUME_KEY = 'syncroom.musicVolume'
  * segment heard as a click, and none of the above applies. Wide — but no
  * longer the four seconds it was, which is a different bar of the song.
  *
- * Tightened again for two people on the same sofa, where a quarter of a second
- * is an echo. Uploaded files are checked four times a second and eased back
- * into step from 0.04s, in proportion to the gap so they do not overshoot.
- * YouTube cannot be nudged by a percent, but it does have a faster and a
- * slower speed, so a gap of a fifth of a second or more is closed by running
- * at 1.25x or 0.75x for a moment — the key holds, nothing is refetched — and
- * a seek is kept for what is past a second and a half.
+ * Tightened once too far, and you could hear it. Files were re-timed four
+ * times a second from a 0.04s gap — smaller than the wobble in the reading
+ * itself — so the speed changed back and forth on noise; YouTube was stepped
+ * to 1.25x and 0.75x, a tempo change anyone notices. Both read as a cracked
+ * song. Now: decisions use the middle of the last three readings, files ease
+ * in by at most 2.5% only once the gap is a tenth of a second, and YouTube is
+ * never asked to change speed — a real gap (a second) gets one seek.
  */
 const MUSIC_DRIFT: DriftTuning = {
-  hard: 0.5,
-  hardCoarse: 1.6,
-  soft: 0.04,
-  nudge: 0.04,
-  tickMs: 250,
+  hard: 0.6,
+  hardCoarse: 1.0,
+  soft: 0.1,
+  nudge: 0.025,
+  tickMs: 500,
   proportional: true,
-  pulseSoft: 0.2,
-  pulseStop: 0.06,
+  smooth: 3,
   earlyMs: 1500,
 }
 
@@ -265,25 +264,25 @@ export function MusicProvider({
   const [stickyYouTubeRef, setStickyYouTubeRef] = useState<string | null>(null)
 
   /*
-   * Songs YouTube would not play here, and the upload used in their place.
-   *
-   * Kept on this device only: the queue still names the original, so a person
-   * in a country where it plays carries on with that one, and nobody's queue
-   * is rewritten behind their back. Remembered across reloads so the same
-   * song does not fail first every time.
+   * Uploads YouTube refused, per song, so a search for a replacement never
+   * offers one already tried. Keyed by the song rather than the upload: once
+   * the room has moved to a replacement, the next refusal is still this song.
    */
-  const [stand, setStand] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(STAND_IN_KEY) ?? '{}') as Record<string, string>
-    } catch {
-      return {}
-    }
-  })
   const tried = useRef(new Map<string, string[]>())
-  const playedRef = track?.source === 'youtube' ? (stand[track.ref] ?? track.ref) : null
+  const playedRef = track?.source === 'youtube' ? track.ref : null
   useEffect(() => {
     if (playedRef) setStickyYouTubeRef(playedRef)
   }, [playedRef])
+
+  /* Replacements used to be remembered on each device, which is how one phone
+     ended up on a different video from everyone else. Forget any left over. */
+  useEffect(() => {
+    try {
+      localStorage.removeItem(STAND_IN_KEY)
+    } catch {
+      /* Nothing stored, or storage blocked — either way nothing to forget. */
+    }
+  }, [])
 
   /* YouTube's "this one can't be embedded" family: the song is fine, this upload is not. */
   const BLOCKED = [5, 100, 101, 150]
@@ -293,10 +292,10 @@ export function MusicProvider({
         setError(message)
         return
       }
-      const failed = playedRef ?? track.ref
-      const before = tried.current.get(track.ref) ?? [track.ref]
-      const skip = [...new Set([...before, failed])]
-      tried.current.set(track.ref, skip)
+      const song = `${track.title} — ${track.artist ?? ''}`
+      const failed = track.ref
+      const skip = [...new Set([...(tried.current.get(song) ?? []), failed])]
+      tried.current.set(song, skip)
       if (skip.length > 4) {
         setError(message)
         return
@@ -311,19 +310,12 @@ export function MusicProvider({
             return
           }
           setError(null)
-          setStand((current) => {
-            const next = { ...current, [track.ref]: found.ref }
-            try {
-              localStorage.setItem(STAND_IN_KEY, JSON.stringify(next))
-            } catch {
-              /* A full or blocked store only means it is looked up again next time. */
-            }
-            return next
-          })
+          /* The room moves to it together — see `music:standin` on the server. */
+          send('music:standin', { roomId, from: failed, ref: found.ref, duration: found.duration })
         })
         .catch(() => setError(message))
     },
-    [roomId, track, playedRef],
+    [roomId, track, send],
   )
   useEffect(() => {
     setStickyYouTubeRef(null)

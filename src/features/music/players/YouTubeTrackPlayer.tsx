@@ -261,17 +261,11 @@ export function YouTubeTrackPlayer({
       setMuted: (muted) => safeYT(() => (muted ? instance.mute() : instance.unMute()), undefined),
       isPlaying: () => safeYT(() => instance.getPlayerState?.() === YT_PLAYING, false),
       seek: (seconds) => safeYT(() => instance.seekTo(Math.max(0, seconds), true), undefined),
-      /* YouTube honours only its own list — 0.25, 0.5, 0.75, 1, 1.25 and up —
-         so there is no such thing as a 2% nudge here. Only the two steps either
-         side of normal are ever asked for, and only to close a small gap
-         (see `pulseRates`); anything else is ignored. */
-      setRate: (rate) => safeYT(() => {
-        if (rate === 1 || rate === 0.75 || rate === 1.25) instance.setPlaybackRate(rate)
-      }, undefined),
-      pulseRates: () => safeYT(() => {
-        const list = instance.getAvailablePlaybackRates?.() ?? []
-        return list.includes(0.75) && list.includes(1.25) ? { slow: 0.75, fast: 1.25 } : null
-      }, null),
+      /* YouTube honours only its own list of speeds — 0.75, 1, 1.25 — so there
+         is no such thing as a 2% nudge here, and stepping a song to 1.25× to
+         catch up is a change of tempo anyone can hear. It is never asked to
+         change speed; a real gap is closed with one seek instead. */
+      setRate: () => undefined,
       getPosition: () => safeYT(() => instance.getCurrentTime() || 0, 0),
       getDuration: () => safeYT(() => instance.getDuration() || 0, 0),
       isBuffering: () => buffering.current,

@@ -293,6 +293,39 @@ export function attachMusicGateway(io: Server) {
     })
 
     /**
+     * Another upload of the song that is on, found by a device YouTube would
+     * not play the first one on.
+     *
+     * Applied for everyone, not kept on that device. Kept locally, the room
+     * split: one phone played a different video — another edit, a live take,
+     * a longer intro — while the rest played the original, so it sounded out
+     * of step or simply like a different song. `from` must still be what is
+     * playing, so a late report about a song already gone changes nothing.
+     */
+    socket.on('music:standin', (raw: unknown) => {
+      const roomId = roomIdFrom(raw)
+      if (!roomId || !staged.has(roomId)) return
+
+      const body = (raw ?? {}) as Record<string, unknown>
+      const videoId = /^[A-Za-z0-9_-]{11}$/
+      if (typeof body.from !== 'string' || typeof body.ref !== 'string') return
+      if (!videoId.test(body.from) || !videoId.test(body.ref) || body.from === body.ref) return
+
+      const current = music.snapshot(roomId).track
+      if (!current || current.source !== 'youtube' || current.ref !== body.from) return
+
+      const duration = numberFrom(body, 'duration')
+      io.to(stageRoom(roomId)).emit(
+        'music:state',
+        music.apply(roomId, self, {
+          action: 'swap',
+          ref: body.ref,
+          duration: duration !== undefined && duration > 0 ? Math.round(duration) : null,
+        }),
+      )
+    })
+
+    /**
      * A duration the client discovered on load.
      *
      * Only the browser that decoded the file knows how long it is, and without

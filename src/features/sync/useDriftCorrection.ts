@@ -43,12 +43,6 @@ export type Correctable = {
   /** Actually advancing. When a player can say so, it is a better test than "not paused" — a video still cued after a skip is neither paused nor playing. */
   isPlaying?: () => boolean
   supportsFineRate: boolean
-  /**
-   * For a source that only accepts a fixed list of speeds: the two it can be
-   * pulsed between to close a small gap without seeking. Null when it cannot.
-   * Read on use, because a player does not know its list until a video loads.
-   */
-  pulseRates?: () => { slow: number; fast: number } | null
 }
 
 /** Per-medium thresholds. Defaults are the video figures. */
@@ -61,9 +55,12 @@ export type DriftTuning = {
   tickMs?: number
   /** Scale the nudge to the size of the gap instead of using the full amount. */
   proportional?: boolean
-  /** On a source with `pulseRates`: start pulsing at this gap, stop below `pulseStop`. */
-  pulseSoft?: number
-  pulseStop?: number
+  /**
+   * How many readings to take the middle of before acting. One reading of a
+   * player's clock is noisy — YouTube's especially — and a rate or a seek
+   * chosen from noise is a correction of nothing, which you hear.
+   */
+  smooth?: number
   /**
    * Start nudging this long after a deliberate control instead of waiting out
    * the full cooldown. Only gentle corrections do — a seek still waits.
@@ -142,8 +139,7 @@ export function useDriftCorrection({
   const nudge = tuning?.nudge ?? NUDGE
   const tickMs = tuning?.tickMs ?? 1000
   const proportional = tuning?.proportional ?? false
-  const pulseSoft = tuning?.pulseSoft ?? 0.2
-  const pulseStop = tuning?.pulseStop ?? 0.08
+  const smooth = Math.max(1, tuning?.smooth ?? 1)
   const earlyMs = tuning?.earlyMs
 
   const nudged = useRef(false)
@@ -155,6 +151,8 @@ export function useDriftCorrection({
   const seekedAt = useRef<number | null>(null)
   /** When a deliberate control last moved playback. */
   const controlAt = useRef(0)
+  /** The last few drift readings, newest last. Emptied whenever playback jumps. */
+  const readings = useRef<number[]>([])
 
   /*
    * Held in a ref rather than read from the closure.
@@ -178,6 +176,7 @@ export function useDriftCorrection({
   useEffect(() => {
     controlAt.current = performance.now()
     settleUntil.current = performance.now() + SEEK_COOLDOWN_MS
+    readings.current = []
   }, [seq])
 
   useEffect(() => {
@@ -197,6 +196,7 @@ export function useDriftCorrection({
       handle.seek(positionOf.current() + lead)
       settleUntil.current = performance.now() + SEEK_COOLDOWN_MS
       seekedAt.current = performance.now()
+      readings.current = []
       restoreRate()
     }
 
@@ -205,6 +205,7 @@ export function useDriftCorrection({
         /* Not drift — just slow. Stand the rate back up so a nudge does not
            ride out through the stall, and wait. */
         restoreRate()
+        readings.current = []
         return
       }
 
@@ -249,25 +250,25 @@ export function useDriftCorrection({
       const settling = now < settleUntil.current
       if (settling && !(earlyMs !== undefined && now >= controlAt.current + earlyMs)) return
 
-      const drift = positionOf.current() - handle.getPosition()
+      /*
+       * The middle of the last few readings, not the latest one.
+       *
+       * A player's reported time wobbles by tens of milliseconds tick to tick
+       * (YouTube's by more), and so does the estimate of the room's clock.
+       * Acting on each raw reading meant changing speed back and forth on
+       * noise several times a second — the "cracked" sound. Nothing is done
+       * until there are enough readings to trust.
+       */
+      readings.current.push(positionOf.current() - handle.getPosition())
+      if (readings.current.length > smooth) readings.current.shift()
+      if (readings.current.length < smooth) return
+      const sorted = [...readings.current].sort((a, b) => a - b)
+      const drift = sorted[Math.floor(sorted.length / 2)]!
       const size = Math.abs(drift)
       const limit = coarse ? hardCoarse : hard
 
       if (size >= limit) {
         if (!settling) correct()
-        return
-      }
-
-      /* A source with a fixed list of speeds: pulse between two of them. The
-         song keeps its key and its place — nothing is refetched, so no stall. */
-      const pulse = coarse ? handle.pulseRates?.() ?? null : null
-      if (pulse) {
-        if (size >= (nudged.current ? pulseStop : pulseSoft)) {
-          handle.setRate(drift > 0 ? pulse.fast : pulse.slow)
-          nudged.current = true
-          return
-        }
-        restoreRate()
         return
       }
 
@@ -299,5 +300,5 @@ export function useDriftCorrection({
         nudged.current = false
       }
     }
-  }, [handle, enabled, playing, rate, hard, hardCoarse, soft, nudge, tickMs, proportional, pulseSoft, pulseStop, earlyMs])
+  }, [handle, enabled, playing, rate, hard, hardCoarse, soft, nudge, tickMs, proportional, smooth, earlyMs])
 }

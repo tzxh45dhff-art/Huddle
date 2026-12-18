@@ -316,6 +316,10 @@ export async function findAlternatives(wanted: ExternalTrack, skip: string[]): P
       if (tried.has(candidate.id)) continue
       tried.add(candidate.id)
       if (artist && !plain(`${candidate.channel} ${candidate.title}`).includes(artist)) continue
+      /* And the same recording, not merely the same song: the room swaps to it
+         at the same second, so a live take or an edit with a longer intro would
+         be playing a different part of the song. Same length or very nearly. */
+      if (wanted.duration && candidate.duration && Math.abs(candidate.duration - wanted.duration) > Math.max(5, wanted.duration * 0.03)) continue
       if (await playableInEmbed(candidate.id)) return toMatched(candidate, wanted)
     }
   }

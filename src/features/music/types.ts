@@ -1,6 +1,6 @@
 export type MusicSource = 'file' | 'youtube'
 
-export type MusicAction = 'load' | 'play' | 'pause' | 'seek' | 'advance' | 'open' | 'singalong' | 'loop' | 'replay'
+export type MusicAction = 'load' | 'play' | 'pause' | 'seek' | 'advance' | 'open' | 'singalong' | 'loop' | 'replay' | 'swap'
 
 /** What happens when a song ends: move on, play it once more, or keep playing it. */
 export type LoopMode = 'off' | 'once' | 'always'
@@ -156,8 +156,6 @@ export type AudioHandle = {
   isPaused: () => boolean
   /** False for YouTube, which honours only its own fixed list of rates. */
   supportsFineRate: boolean
-  /** See `Correctable.pulseRates`. */
-  pulseRates?: () => { slow: number; fast: number } | null
   setVolume: (level: number) => void
   /**
    * The live audio graph node for this source, when one can exist.
