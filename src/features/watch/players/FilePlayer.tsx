@@ -20,6 +20,27 @@ import type { AudioTrackInfo, PlayerHandle, SubtitleTrack } from '@/features/wat
 
 const isHls = (src: string) => /\.m3u8(\?|$)/i.test(src)
 
+/**
+ * Whether to hand HLS to the browser itself rather than to hls.js.
+ *
+ * Only Apple's player. Asking the element whether it "can play" HLS used to
+ * mean Safari, but recent Chrome — desktop and Android — answers "maybe" too,
+ * and its built-in HLS took about fifteen seconds to start one of our films
+ * (hls.js: under half a second, same file, same network). The room's clock
+ * runs on while it waits, so the film sat on "Loading" and then chased the
+ * room from one stall to the next. Everything that can run hls.js does,
+ * except Safari and iOS, whose own player is good and the only one that does
+ * fullscreen and AirPlay properly there.
+ */
+const playsHlsNatively = (element: HTMLVideoElement) => {
+  if (!element.canPlayType('application/vnd.apple.mpegurl')) return false
+  if (!Hls.isSupported()) return true
+  const agent = navigator.userAgent
+  const iOS = /iPad|iPhone|iPod/.test(agent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const safari = /Safari\//.test(agent) && !/Chrome|Chromium|CriOS|Android|Edg|OPR|Firefox|FxiOS/.test(agent)
+  return iOS || safari
+}
+
 /** A phone, a small tablet, or anything short on memory — where buffer quotas are tight. */
 const smallDevice = () => {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
@@ -135,7 +156,7 @@ export function FilePlayer({
       }
     }
 
-    if (element.canPlayType('application/vnd.apple.mpegurl')) {
+    if (playsHlsNatively(element)) {
       element.src = src
 
       /* Safari discovers alternate audio asynchronously, same as hls.js does
@@ -397,7 +418,7 @@ export function FilePlayer({
         /* With HLS the element's own error is a symptom — hls.js reports the
            real cause through its ERROR event, and reporting both would race
            two different messages onto the screen. */
-        if (isHls(src) && !video.current?.canPlayType('application/vnd.apple.mpegurl')) return
+        if (isHls(src) && video.current && !playsHlsNatively(video.current)) return
         onErrorRef.current(
           "That file couldn't be played. It needs to be a direct video URL the browser can fetch — and the host has to allow it.",
         )
