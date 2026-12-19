@@ -242,8 +242,30 @@ function Workspace({
 }) {
   /* Python and JavaScript run on this device, judge or no judge. */
   const offered = problem.languages.filter((entry) => runsOnDevice(entry) || languages.includes(entry))
-  const [language, setLanguage] = useState(offered[0] ?? problem.languages[0] ?? 'python')
-  const [code, setCode] = useState(problem.starters[language] ?? '')
+  /*
+   * One draft per language, kept in this browser.
+   *
+   * Switching language used to swap the code only if nothing had been typed,
+   * so after a single keystroke in Java, picking JavaScript changed the label
+   * and left the Java on screen — and it then ran as JavaScript. Now each
+   * language has its own draft: switching puts this one away and brings that
+   * one back (or its starter), so the editor always holds the language it
+   * says, and nothing written is ever thrown away. Kept across reloads too.
+   */
+  const draftKey = (entry: string) => `huddle.coding.draft.${problem.id}.${entry}`
+  const draftFor = (entry: string) => safeStorage.getItem(draftKey(entry)) ?? problem.starters[entry] ?? ''
+  const choices = offered.length ? offered : problem.languages
+  const [language, setLanguage] = useState(() => {
+    const last = safeStorage.getItem(`huddle.coding.language.${problem.id}`)
+    return last && choices.includes(last) ? last : (choices[0] ?? 'python')
+  })
+  const [code, setCode] = useState(() => draftFor(language))
+  const edit = (next: string) => {
+    setCode(next)
+    /* Back to the starter is the same as no draft at all. */
+    if (next.trim() === (problem.starters[language] ?? '').trim()) safeStorage.removeItem(draftKey(language))
+    else safeStorage.setItem(draftKey(language), next)
+  }
   const [verdict, setVerdict] = useState<studyApi.Verdict | null>(null)
   const [running, setRunning] = useState<'samples' | 'submit' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -270,13 +292,15 @@ function Workspace({
      Run does not sit through the download. */
   useEffect(() => warmUp(language), [language])
 
-  /* Switching language swaps the starter, but only when nothing has been
-     written — silently discarding somebody's half-finished solution because
-     they wanted to see the Java scaffold would be unforgivable. */
+  /* The draft being left is already saved by `edit`; bring the other one back. */
   const switchLanguage = (next: string) => {
-    const untouched = code.trim() === (problem.starters[language] ?? '').trim()
+    if (next === language) return
     setLanguage(next)
-    if (untouched) setCode(problem.starters[next] ?? '')
+    setCode(draftFor(next))
+    safeStorage.setItem(`huddle.coding.language.${problem.id}`, next)
+    /* A verdict is about the code that ran, which is no longer on screen. */
+    setVerdict(null)
+    setRemarks(null)
   }
 
   const run = async (samplesOnly: boolean) => {
@@ -439,7 +463,7 @@ function Workspace({
              is the single most jarring thing a themed tab can do. */
           theme={dark ? 'vs-dark' : 'light'}
           value={code}
-          onChange={(next) => setCode(next ?? '')}
+          onChange={(next) => edit(next ?? '')}
           options={{
             minimap: { enabled: false },
             fontSize: 14,
@@ -629,9 +653,9 @@ function Workspace({
             onChange={(event) => switchLanguage(event.target.value)}
             className="h-9 rounded-full border border-[var(--study-line)] bg-[var(--study-card)] px-3 text-[0.78rem] text-[var(--study-text)] outline-none focus-visible:border-[var(--study-accent)]"
           >
-            {(offered.length ? offered : problem.languages).map((entry) => (
+            {choices.map((entry) => (
               <option key={entry} value={entry} className="bg-[var(--study-bg)] text-[var(--study-text)]">
-                {entry}
+                {LANGUAGE_NAME[entry] ?? entry}
               </option>
             ))}
           </select>
@@ -734,7 +758,14 @@ const safeStorage = {
     try {
       window.localStorage.setItem(key, value)
     } catch {
-      /* Sizes are a convenience; not remembering them is fine. */
+      /* Sizes and drafts are a convenience; not remembering them is fine. */
+    }
+  },
+  removeItem(key: string) {
+    try {
+      window.localStorage.removeItem(key)
+    } catch {
+      /* Nothing to forget. */
     }
   },
 }
@@ -769,6 +800,16 @@ function localVerdict(
     shown ??= view
   }
   return { status: 'passed', passedCount: passed, totalCount: samples.length, detail: null, shown }
+}
+
+/** How each language is written for people, rather than as the judge's id. */
+const LANGUAGE_NAME: Record<string, string> = {
+  python: 'Python',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  java: 'Java',
+  cpp: 'C++',
+  c: 'C',
 }
 
 /** Judge language ids and Monaco's grammar names are not quite the same set. */
