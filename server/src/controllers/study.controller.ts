@@ -1336,6 +1336,53 @@ export async function assistantAsk(req: Request, res: Response) {
   res.json({ reply })
 }
 
+/**
+ * The same question, answered as it is written.
+ *
+ * One JSON object per line: `{"text": …}` for each piece of the answer, then
+ * `{"reply": …}` once it is stored, or `{"error": …}` if it failed part way.
+ * Anything wrong with the request itself is refused before a byte is sent, as
+ * an ordinary error. A person closing the tutor mid-answer stops the model.
+ */
+export async function assistantStream(req: Request, res: Response) {
+  const roomId = await gate(req)
+  const input = askInput.parse(req.body)
+  const subject = await subjectIn(roomId, input.subjectId)
+
+  const stop = new AbortController()
+  res.on('close', () => {
+    if (!res.writableFinished) stop.abort()
+  })
+
+  res.status(200)
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-cache, no-transform')
+  /* Proxies that buffer would hold every piece back until the end. */
+  res.setHeader('X-Accel-Buffering', 'no')
+  res.flushHeaders()
+  const line = (value: unknown) => res.write(`${JSON.stringify(value)}\n`)
+
+  try {
+    const reply = await assistant.ask({
+      roomId,
+      userId: req.userId!,
+      subjectId: subject.id,
+      mode: input.mode,
+      message: input.message,
+      focus: input.focus,
+      onText: (text) => line({ text }),
+      signal: stop.signal,
+    })
+    line({ reply })
+  } catch (cause) {
+    if (!stop.signal.aborted) {
+      line({ error: cause instanceof Error ? cause.message : 'That did not go through.' })
+    }
+  } finally {
+    res.end()
+  }
+}
+
 export async function assistantClear(req: Request, res: Response) {
   const roomId = await gate(req)
   const subject = await subjectIn(roomId, req.query.subjectId)

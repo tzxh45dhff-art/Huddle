@@ -149,6 +149,9 @@ export async function ask(input: {
   mode: AssistantMode
   message: string
   focus: Focus | null
+  /** Hear the answer as it is written. Without it, the whole answer comes back at once. */
+  onText?: (piece: string) => void
+  signal?: AbortSignal
 }): Promise<Reply> {
   if (!azure.configured()) {
     throw HttpError.unavailable('The study assistant is not configured on this server.')
@@ -193,8 +196,11 @@ export async function ask(input: {
     { role: 'user', content: `${input.message}${focusBlock(input.focus)}` },
   ]
 
-  const reply = await azure.chat(messages, { temperature: 0.4, maxTokens: 2000 })
-  const content = (reply.content ?? '').trim()
+  const content = (
+    input.onText
+      ? await azure.chatStream(messages, input.onText, { temperature: 0.4, maxTokens: 2000, signal: input.signal })
+      : ((await azure.chat(messages, { temperature: 0.4, maxTokens: 2000 })).content ?? '')
+  ).trim()
   if (!content) throw HttpError.badGateway('The assistant returned an empty answer.')
 
   const grounded = hits.length > 0

@@ -75,6 +75,11 @@ const RETRY_DELAY_MS = 1200
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function post(target: string, body: unknown, timeoutMs: number, apiKey = env.azure.apiKey, signal?: AbortSignal): Promise<unknown> {
+  return (await open(target, body, timeoutMs, apiKey, signal)).json()
+}
+
+/** The retrying request behind `post`, handing back the response so a stream can be read from it. */
+async function open(target: string, body: unknown, timeoutMs: number, apiKey = env.azure.apiKey, signal?: AbortSignal): Promise<Response> {
   let lastError: unknown = null
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -111,7 +116,7 @@ async function post(target: string, body: unknown, timeoutMs: number, apiKey = e
       )
     }
 
-    if (response.ok) return response.json()
+    if (response.ok) return response
 
     const text = await response.text().catch(() => '')
 
@@ -227,6 +232,62 @@ export async function chat(
   if (!message) throw HttpError.badGateway('The model returned nothing.')
 
   return { content: message.content ?? null, toolCalls: message.tool_calls ?? [] }
+}
+
+/**
+ * Chat, read as it is written.
+ *
+ * The tutor used to wait for the whole answer — two seconds and more before
+ * the first word appeared, for a reply the model starts producing almost at
+ * once. Streamed, `onText` hears each piece as it arrives and the person
+ * reads along. Returns the whole text at the end, for storing.
+ */
+export async function chatStream(
+  messages: ChatMessage[],
+  onText: (piece: string) => void,
+  options: { temperature?: number; maxTokens?: number; signal?: AbortSignal } = {},
+): Promise<string> {
+  requireConfigured()
+
+  const body: Record<string, unknown> = {
+    messages,
+    temperature: options.temperature ?? 0.4,
+    max_completion_tokens: options.maxTokens ?? 4000,
+    stream: true,
+  }
+  if (/^(gpt-[5-9]|o\d)/.test(env.azure.chatDeployment)) body.reasoning_effort = 'none'
+
+  const response = await open(url(env.azure.chatDeployment, 'chat/completions'), body, CHAT_TIMEOUT_MS, env.azure.apiKey, options.signal)
+  if (!response.body) throw HttpError.badGateway('The model returned nothing.')
+
+  /* Server-sent events: `data: {json}` lines, ending with `data: [DONE]`. */
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let whole = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    pending += decoder.decode(value, { stream: true })
+    const lines = pending.split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      const data = line.trim()
+      if (!data.startsWith('data:')) continue
+      const payload = data.slice(5).trim()
+      if (payload === '[DONE]') continue
+      try {
+        const piece = (JSON.parse(payload) as { choices?: { delta?: { content?: string | null } }[] }).choices?.[0]?.delta?.content
+        if (piece) {
+          whole += piece
+          onText(piece)
+        }
+      } catch {
+        /* A keep-alive or a partial line — the next read completes it. */
+      }
+    }
+  }
+  return whole
 }
 
 /**

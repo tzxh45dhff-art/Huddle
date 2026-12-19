@@ -38,22 +38,26 @@ test('music: played songs leave the queue, and play next goes behind the current
     assert.deepEqual(withNext.items.map((i) => i.title), ['A', 'E', 'B', 'C', 'D'])
 
     /* A finishes: it is gone, E is on. */
+    /* The new state goes out first and the trimmed queue after it, so wait
+       for the queue — reading it on the state alone races the trim. */
     const moved = next(socket, 'music:state')
+    const trimmed = next(socket, 'music:queue')
     socket.emit('music:next', { roomId: room.id })
     const state = await moved as { track: { title: string } }
     assert.equal(state.track.title, 'E')
+    await trimmed
     const queue = await api<{ items: Item[] }>(server.base, host, `/rooms/${room.id}/music/queue`)
     assert.deepEqual(queue.items.map((i) => i.title), ['E', 'B', 'C', 'D'])
 
     /* Picking D out of the queue skips B and C, which were ahead of it. */
-    const picked = next(socket, 'music:state')
+    const picked = next(socket, 'music:queue')
     socket.emit('music:load', { roomId: room.id, trackId: ids.D })
     await picked
     const after = await api<{ items: Item[] }>(server.base, host, `/rooms/${room.id}/music/queue`)
     assert.deepEqual(after.items.map((i) => i.title), ['D'])
 
     /* The last one ends: nothing is left, and nothing is added on its own. */
-    const ended = next(socket, 'music:state')
+    const ended = next(socket, 'music:queue')
     socket.emit('music:next', { roomId: room.id })
     await ended
     const empty = await api<{ items: Item[] }>(server.base, host, `/rooms/${room.id}/music/queue`)

@@ -52,7 +52,8 @@ const NotesPane = lazyChunk(PANE_CODE[3])
 const CodingPane = lazyChunk(PANE_CODE[4])
 const ExplainersPane = lazyChunk(PANE_CODE[5])
 const ProgressPane = lazyChunk(PANE_CODE[6])
-const Tutor = lazyChunk(() => import('@/features/study/Tutor'))
+const loadTutor = () => import('@/features/study/Tutor')
+const Tutor = lazyChunk(loadTutor)
 
 /** The subject last open in each room, so a return visit can ask for its data straight away. */
 const LAST_SUBJECT = 'huddle.study.subject'
@@ -86,9 +87,14 @@ function prefetch(roomId: string, subjectId: string | null) {
     void studyApi.progress(roomId, subjectId).catch(() => undefined)
     void studyApi.resources(roomId, subjectId).catch(() => undefined)
     void studyApi.syllabus(roomId, subjectId).catch(() => undefined)
+    /* The tutor opens on this conversation; have it before it is asked for. */
+    void studyApi.assistantHistory(roomId, subjectId).catch(() => undefined)
   }
   void loadHome().catch(() => undefined)
-  const rest = () => PANE_CODE.slice(1).forEach((load) => void load().catch(() => undefined))
+  const rest = () => {
+    PANE_CODE.slice(1).forEach((load) => void load().catch(() => undefined))
+    void loadTutor().catch(() => undefined)
+  }
   if ('requestIdleCallback' in window) window.requestIdleCallback(rest, { timeout: 3000 })
   else setTimeout(rest, 1500)
 }

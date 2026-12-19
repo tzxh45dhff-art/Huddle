@@ -58,13 +58,16 @@ export default function Tutor({
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The answer still being written, if any — its diagrams wait until it is done. */
+  const [streaming, setStreaming] = useState<string | null>(null)
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
     let live = true
-    setMessages(null)
+    /* The conversation as it stood last time, at once; the stored one follows. */
+    setMessages(studyApi.assistantHistory.peek(roomId, subjectId)?.messages ?? null)
     setFocus(null)
     studyApi
       .assistantHistory(roomId, subjectId)
@@ -74,6 +77,12 @@ export default function Tutor({
       live = false
     }
   }, [roomId, subjectId])
+
+  /* Keep the remembered copy the same as what is on screen, so reopening the
+     tutor shows the latest answer (or the cleared slate), not the last read. */
+  useEffect(() => {
+    if (messages && !streaming && !sending) studyApi.assistantHistory.remember({ messages }, roomId, subjectId)
+  }, [messages, streaming, sending, roomId, subjectId])
 
   /* Newest at the bottom, so the view follows it. Two frames of settling are
      enough — the list only ever grows by one at a time. */
@@ -102,34 +111,62 @@ export default function Tutor({
         sources: [],
         createdAt: new Date().toISOString(),
       }
+      const answerId = `local-reply-${Date.now()}`
       setMessages((current) => [...(current ?? []), asked])
 
-      try {
-        const { reply } = await studyApi.assistantAsk(roomId, {
-          subjectId,
-          mode: useMode,
-          message: trimmed,
-          focus: useFocus,
-        })
-        setMessages((current) => [
-          ...(current ?? []),
-          {
-            id: `local-reply-${Date.now()}`,
+      /*
+       * The answer is shown as it is written. Pieces are gathered and painted
+       * once a frame — a re-render of the markdown per piece would be dozens a
+       * second for no visible gain.
+       */
+      let written = ''
+      let frame = 0
+      const paint = () => {
+        frame = 0
+        setStreaming(answerId)
+        setMessages((current) => {
+          const rows = current ?? []
+          const row: studyApi.AssistantMessage = {
+            id: answerId,
             role: 'assistant',
-            content: reply.content,
-            grounded: reply.grounded,
-            sources: reply.sources,
+            content: written,
+            grounded: false,
+            sources: [],
             createdAt: new Date().toISOString(),
+          }
+          return rows.some((entry) => entry.id === answerId)
+            ? rows.map((entry) => (entry.id === answerId ? { ...entry, content: written } : entry))
+            : [...rows, row]
+        })
+      }
+
+      try {
+        const reply = await studyApi.assistantStream(
+          roomId,
+          { subjectId, mode: useMode, message: trimmed, focus: useFocus },
+          (piece) => {
+            written += piece
+            if (!frame) frame = requestAnimationFrame(paint)
           },
-        ])
+        )
+        if (frame) cancelAnimationFrame(frame)
+        written = reply.content
+        paint()
+        setMessages((current) =>
+          (current ?? []).map((entry) =>
+            entry.id === answerId ? { ...entry, content: reply.content, grounded: reply.grounded, sources: reply.sources } : entry,
+          ),
+        )
       } catch (cause) {
+        if (frame) cancelAnimationFrame(frame)
         /* The question goes back in the box rather than vanishing with the
            error — a dropped connection should cost a click, not the typing. */
-        setMessages((current) => (current ?? []).filter((row) => row.id !== asked.id))
+        setMessages((current) => (current ?? []).filter((row) => row.id !== asked.id && row.id !== answerId))
         setDraft(trimmed)
         setError(cause instanceof Error ? cause.message : 'That did not go through.')
       } finally {
         setSending(false)
+        setStreaming(null)
       }
     },
     [roomId, sending, subjectId],
@@ -244,7 +281,13 @@ export default function Tutor({
                     components={{
                       code({ className, children, ...props }) {
                         const text = String(children).replace(/\n$/, '')
-                        if (className?.includes('language-mermaid')) return <Mermaid chart={text} />
+                        if (className?.includes('language-mermaid')) {
+                          /* Half a diagram does not parse; draw it once the answer is finished. */
+                          if (row.id === streaming) {
+                            return <span className="text-[0.76rem] text-[var(--study-faint)]">Drawing a diagram…</span>
+                          }
+                          return <Mermaid chart={text} />
+                        }
                         return (
                           <code className={className} {...props}>
                             {children}
@@ -266,7 +309,7 @@ export default function Tutor({
           )
         )}
 
-        {sending && (
+        {sending && !streaming && (
           <p className="flex items-center gap-2 text-[0.76rem] text-[var(--study-faint)]">
             <Loader2 aria-hidden className="size-3.5 animate-spin" />
             Thinking…

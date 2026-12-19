@@ -239,6 +239,10 @@ function read<T>(path: string): Promise<T> {
 function reader<A extends unknown[], T>(path: (...args: A) => string) {
   return Object.assign((...args: A) => read<T>(path(...args)), {
     peek: (...args: A) => remembered.get(path(...args)) as T | undefined,
+    /** Replace what is remembered — for a page that knows better than its last read. */
+    remember: (value: T, ...args: A) => {
+      remembered.set(path(...args), value)
+    },
   })
 }
 
@@ -484,6 +488,69 @@ export const assistantAsk = (
     `${base(roomId)}/assistant`,
     input,
   )
+
+export type AssistantReply = { content: string; grounded: boolean; sources: string[] }
+
+/**
+ * Ask, and hear the answer as it is written.
+ *
+ * `onText` gets each piece of the answer the moment the server has it. A
+ * server that does not stream yet (an older copy still running) answers 404,
+ * and the question is simply asked the old way, all at once.
+ */
+export async function assistantStream(
+  roomId: string,
+  input: { subjectId: string; mode: AssistantMode; message: string; focus?: Focus | null },
+  onText: (piece: string) => void,
+  signal?: AbortSignal,
+): Promise<AssistantReply> {
+  changed()
+  const headers: Record<string, string> = { ...API_HEADERS, 'Content-Type': 'application/json' }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch(`${API_BASE}/api${base(roomId)}/assistant/stream`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(input),
+    signal,
+  })
+
+  const type = response.headers.get('content-type') ?? ''
+  if (response.status === 404 || (response.ok && !type.includes('ndjson'))) {
+    const { reply } = await assistantAsk(roomId, input)
+    onText(reply.content)
+    return reply
+  }
+  if (!response.ok || !response.body) {
+    const payload = (type.includes('json') ? await response.json().catch(() => ({})) : {}) as { error?: string }
+    throw new Error(payload.error ?? 'That did not go through.')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let reply: AssistantReply | null = null
+  const take = (line: string) => {
+    if (!line.trim()) return
+    const message = JSON.parse(line) as { text?: string; reply?: AssistantReply; error?: string }
+    if (message.text) onText(message.text)
+    if (message.reply) reply = message.reply
+    if (message.error) throw new Error(message.error)
+  }
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    pending += decoder.decode(value, { stream: true })
+    const lines = pending.split('\n')
+    pending = lines.pop() ?? ''
+    lines.forEach(take)
+  }
+  take(pending)
+  if (!reply) throw new Error('The answer was cut off. Try asking again.')
+  return reply
+}
 
 export const assistantClear = (roomId: string, subjectId: string) =>
   write.del<{ ok: true }>(`${base(roomId)}/assistant?subjectId=${subjectId}`)
