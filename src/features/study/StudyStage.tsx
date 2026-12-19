@@ -211,7 +211,7 @@ export function StudyStage({
         exit={{ opacity: 0 }}
         transition={{ duration: 0.3, ease: EASE }}
       >
-        <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 border-b border-[var(--study-line)] px-4 py-3">
+        <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--study-line)] px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
           <SubjectBar
             roomId={roomId}
             subjects={subjects}
@@ -226,11 +226,11 @@ export function StudyStage({
             }}
           />
 
-          <span className="flex shrink-0 items-center gap-1.5">
+          <span className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {!timer.connected && (
               <span
                 title="Reconnecting"
-                className="grid size-11 place-items-center rounded-full text-[var(--study-accent)] sm:size-10"
+                className="grid size-9 place-items-center rounded-full text-[var(--study-accent)] sm:size-10"
               >
                 <WifiOff aria-hidden className="size-4" />
               </span>
@@ -253,7 +253,7 @@ export function StudyStage({
               className={cn(
                 /* 44px on a touch screen, 40 on a pointer — the sizes the rest
                    of the app already uses for a control in a bar like this. */
-                'study-btn h-11 px-4 sm:h-10',
+                'study-btn size-9 px-0 sm:h-10 sm:w-auto sm:px-4',
                 tutorOpen && 'border-transparent bg-[var(--study-accent-soft)] text-[var(--study-accent)]',
               )}
             >
@@ -267,7 +267,7 @@ export function StudyStage({
                 onClick={() => setSettingsOpen((open) => !open)}
                 aria-label="Appearance"
                 aria-expanded={settingsOpen}
-                className="study-btn size-11 px-0 sm:size-10"
+                className="study-btn size-9 px-0 sm:size-10"
               >
                 <Settings2 aria-hidden className="size-[1.05rem]" />
               </button>
@@ -289,7 +289,7 @@ export function StudyStage({
                 aria-label="Chat and call"
                 aria-pressed={panelOpen}
                 className={cn(
-                  'study-btn relative size-11 px-0 sm:size-10',
+                  'study-btn relative size-9 px-0 sm:size-10',
                   panelOpen && 'border-transparent bg-[var(--study-accent-soft)] text-[var(--study-accent)]',
                 )}
               >
@@ -306,7 +306,7 @@ export function StudyStage({
               type="button"
               onClick={onClose}
               aria-label="Leave study"
-              className="study-btn size-11 px-0 sm:size-10"
+              className="study-btn size-9 px-0 sm:size-10"
             >
               <X aria-hidden className="size-[1.05rem]" />
             </button>
@@ -318,7 +318,7 @@ export function StudyStage({
               same shape the Listen browser uses for its own sections. */}
           <nav
             data-lenis-prevent
-            className="flex shrink-0 gap-1 overflow-x-auto px-3 py-2 md:w-44 md:flex-col md:overflow-visible md:border-r md:border-[var(--study-line)] md:px-3 md:py-4"
+            className="flex shrink-0 gap-0.5 overflow-x-auto px-2 py-1.5 sm:gap-1 sm:px-3 sm:py-2 md:w-44 md:flex-col md:overflow-visible md:border-r md:border-[var(--study-line)] md:px-3 md:py-4"
           >
             {TABS.map((entry) => {
               const active = tab === entry.id
@@ -329,7 +329,7 @@ export function StudyStage({
                   onClick={() => go(entry.id)}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'relative flex shrink-0 items-center gap-2.5 rounded-full px-3 py-2 text-left text-[0.82rem] transition-colors duration-200',
+                    'relative flex shrink-0 items-center gap-2 rounded-full px-2.5 py-1.5 text-left text-[0.78rem] transition-colors duration-200 sm:gap-2.5 sm:px-3 sm:py-2 sm:text-[0.82rem]',
                     active ? 'text-[var(--study-text)]' : 'text-[var(--study-soft)] hover:text-[var(--study-text)]',
                   )}
                 >

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 
 import { PetArt } from '@/features/pet/PetArt'
+import { useKeepOnScreen } from '@/features/pet/useKeepOnScreen'
 import type { MimicMode } from '@/features/pet/useMimic'
 import { FOOD_EMOJI } from '@/features/pet/foods'
 import type { PetCue, PetCueKind, PetScene } from '@/features/pet/petCues'
@@ -178,6 +179,10 @@ export function LivePet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cue])
 
+  /* Slid sideways if it would hang off the edge of the screen. */
+  const bubbleBox = useRef<HTMLDivElement>(null)
+  const nudge = useKeepOnScreen(bubbleBox, bubble?.id)
+
   useEffect(() => {
     if (!bubble) return
     const timer = window.setTimeout(() => setBubble(null), 2600)
@@ -227,29 +232,37 @@ export function LivePet({
     <div ref={box} className={cn('relative select-none', className)}>
       <AnimatePresence>
         {bubble && (
-          <motion.div
+          <div
             key={bubble.id}
-            initial={{ opacity: 0, y: 8, scale: 0.85 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.9 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+            ref={bubbleBox}
             className={cn(
-              'pointer-events-none absolute z-10 max-w-[13rem] whitespace-nowrap rounded-2xl bg-white px-3.5 py-2 text-[0.82rem] font-semibold text-[#2a1f2f] shadow-[0_10px_30px_-10px_rgba(0,0,0,.6)]',
+              'pointer-events-none absolute z-10',
               bubbleSide === 'top' ? 'left-1/2 -translate-x-1/2' : bubbleSide === 'left' ? 'right-[78%] top-[8%]' : 'left-[78%] top-[8%]',
             )}
             /* Just over its head, however big it has grown. */
             style={bubbleSide === 'top' ? { bottom: `${scale * 84}%` } : undefined}
           >
-            {bubble.text}
-            {bubble.who && <span className="block text-[0.66rem] font-medium text-[#8a7690]">{bubble.who}</span>}
-            <span
-              className={cn(
-                'absolute size-3 rotate-45 bg-white',
-                bubbleSide === 'top' ? '-bottom-1 left-1/2 -translate-x-1/2' : bubbleSide === 'left' ? '-right-1 top-1/2 -translate-y-1/2' : '-left-1 top-1/2 -translate-y-1/2',
-              )}
-              aria-hidden
-            />
-          </motion.div>
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.85 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              /* Wraps onto a second line rather than running past its edge. */
+              className="relative w-max max-w-[min(13rem,calc(100vw-1.25rem))] text-balance rounded-2xl bg-white px-3.5 py-2 text-[0.82rem] font-semibold leading-snug text-[#2a1f2f] shadow-[0_10px_30px_-10px_rgba(0,0,0,.6)]"
+            >
+              {bubble.text}
+              {bubble.who && <span className="block text-[0.66rem] font-medium text-[#8a7690]">{bubble.who}</span>}
+              <span
+                className={cn(
+                  'absolute size-3 rotate-45 bg-white',
+                  bubbleSide === 'top' ? '-bottom-1 -translate-x-1/2' : bubbleSide === 'left' ? '-right-1 top-1/2 -translate-y-1/2' : '-left-1 top-1/2 -translate-y-1/2',
+                )}
+                /* The tail keeps pointing at the pet when the bubble slides. */
+                style={bubbleSide === 'top' ? { left: `calc(50% - ${nudge}px)` } : undefined}
+                aria-hidden
+              />
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
 

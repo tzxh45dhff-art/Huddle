@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { BookOpen, Check, Loader2, Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BookOpen, Check, ChevronDown, Loader2, Plus, X } from 'lucide-react'
 
 import * as studyApi from '@/features/study/api'
 import { cn } from '@/lib/utils'
@@ -100,7 +100,9 @@ export function SubjectBar({
   }
 
   return (
-    <div data-lenis-prevent className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+    <>
+      <SubjectMenu subjects={subjects} activeId={activeId} onPick={onPick} onAdd={() => setAdding(true)} />
+    <div data-lenis-prevent className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-x-auto sm:flex">
       <BookOpen aria-hidden className="hidden size-4 shrink-0 text-[var(--study-faint)] sm:block" />
 
       {subjects === null ? (
@@ -152,6 +154,128 @@ export function SubjectBar({
       >
         <Plus aria-hidden className="size-4" />
       </button>
+    </div>
+    </>
+  )
+}
+
+/**
+ * The same choice on a phone: one button naming the subject, opening a list.
+ *
+ * A row of chips beside the header's buttons left room for about one name on
+ * a phone, and the rest scrolled out of sight sideways where nobody looks.
+ */
+function SubjectMenu({
+  subjects,
+  activeId,
+  onPick,
+  onAdd,
+}: {
+  subjects: studyApi.Subject[] | null
+  activeId: string | null
+  onPick: (id: string) => void
+  onAdd: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const active = subjects?.find((subject) => subject.id === activeId) ?? null
+
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', key)
+    }
+  }, [open])
+
+  if (subjects !== null && subjects.length === 0) {
+    return (
+      <button
+        type="button"
+        onClick={onAdd}
+        className="study-btn h-9 min-w-0 gap-1.5 px-3 text-[0.8rem] sm:hidden"
+      >
+        <Plus aria-hidden className="size-4 shrink-0" />
+        Add a subject
+      </button>
+    )
+  }
+
+  return (
+    <div ref={root} className="relative min-w-0 flex-1 sm:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={subjects === null}
+        className="flex h-9 max-w-full items-center gap-2 rounded-full bg-[var(--study-card)] pl-3 pr-2.5 text-[0.82rem] text-[var(--study-text)] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--study-accent)]"
+      >
+        <BookOpen aria-hidden className="size-3.5 shrink-0 text-[var(--study-faint)]" />
+        <span className="truncate">{subjects === null ? 'Loading…' : (active?.name ?? 'Pick a subject')}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn('size-4 shrink-0 text-[var(--study-faint)] transition-transform duration-200', open && 'rotate-180')}
+        />
+      </button>
+
+      {open && subjects && (
+        <div
+          role="listbox"
+          aria-label="Subjects"
+          data-lenis-prevent
+          className="absolute left-0 top-full z-40 mt-2 max-h-[60vh] w-[min(18rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--study-line)] bg-[var(--study-bg)] p-1.5 shadow-[0_18px_48px_-12px_rgba(0,0,0,0.55)]"
+        >
+          {subjects.map((subject) => {
+            const selected = subject.id === activeId
+            return (
+              <button
+                key={subject.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onPick(subject.id)
+                  setOpen(false)
+                }}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[0.86rem] outline-none transition-colors',
+                  selected
+                    ? 'bg-[var(--study-card-strong)] text-[var(--study-text)]'
+                    : 'text-[var(--study-soft)] hover:bg-[var(--study-card)] focus-visible:bg-[var(--study-card)]',
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{subject.name}</span>
+                {subject.code && <span className="shrink-0 text-[0.7rem] text-[var(--study-faint)]">{subject.code}</span>}
+                {subject.hasSyllabus && (
+                  <span aria-label="Syllabus read" className="size-1.5 shrink-0 rounded-full bg-[var(--study-accent)]" />
+                )}
+                {selected && <Check aria-hidden className="size-4 shrink-0 text-[var(--study-accent)]" />}
+              </button>
+            )
+          })}
+          <div className="my-1 h-px bg-[var(--study-line)]" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              onAdd()
+            }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[0.86rem] text-[var(--study-soft)] outline-none transition-colors hover:bg-[var(--study-card)] focus-visible:bg-[var(--study-card)]"
+          >
+            <Plus aria-hidden className="size-4" />
+            Add a subject
+          </button>
+        </div>
+      )}
     </div>
   )
 }
