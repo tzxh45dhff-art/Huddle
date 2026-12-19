@@ -48,9 +48,10 @@ export default function HomePane({ roomId, subject, caps, go }: PaneProps) {
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setProgress(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setProgress(subjectId ? (studyApi.progress.peek(roomId, subjectId)?.progress ?? null) : null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   if (!subject) return <Blank title="No subject" body="Pick or add a subject first." />
   if (failed) return <Blank title="Could not load this" body="The progress for this subject did not come back. Try switching subject and back." />

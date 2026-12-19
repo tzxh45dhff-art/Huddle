@@ -181,19 +181,99 @@ export type Progress = {
 
 const base = (roomId: string) => `/rooms/${roomId}/study`
 
-export const capabilities = (roomId: string) => api.get<Capabilities>(base(roomId))
+/*
+ * The last answer to every read, kept for this tab.
+ *
+ * Every Study request is a round trip through the tunnel to the server —
+ * about a third of a second — and the panes asked again each time they were
+ * opened, so going Notes → Questions → Notes waited twice for a list it
+ * already had. Now a pane paints what it got last time at once (`peek`) and
+ * asks again in the background, so the list is never stale for long but the
+ * page is never empty while it waits.
+ *
+ * Two identical reads in flight share one request — the prefetch on opening
+ * Study and the pane asking a moment later is one trip, not two. Anything
+ * that writes ends that sharing, so a list fetched after a change is always
+ * fetched after it.
+ */
+const remembered = new Map<string, unknown>()
+/** When each remembered answer arrived, and which write generation it belongs to. */
+const fetchedAt = new Map<string, { at: number; generation: number }>()
+/** An answer this new is used as it is — it is the one the prefetch just brought. */
+const FRESH_MS = 3000
+const inFlight = new Map<string, { generation: number; promise: Promise<unknown> }>()
+let generation = 0
+const LIMIT = 200
 
-export const subjects = (roomId: string) =>
-  api.get<{ subjects: Subject[] }>(`${base(roomId)}/subjects`)
+function read<T>(path: string): Promise<T> {
+  const running = inFlight.get(path)
+  if (running && running.generation === generation) return running.promise as Promise<T>
+  const stamp = fetchedAt.get(path)
+  if (stamp && stamp.generation === generation && performance.now() - stamp.at < FRESH_MS && remembered.has(path)) {
+    return Promise.resolve(remembered.get(path) as T)
+  }
+  const asked = generation
+  const promise = api.get<T>(path).then(
+    (value) => {
+      remembered.delete(path)
+      remembered.set(path, value)
+      fetchedAt.set(path, { at: performance.now(), generation: asked })
+      if (remembered.size > LIMIT) {
+        const oldest = remembered.keys().next().value!
+        remembered.delete(oldest)
+        fetchedAt.delete(oldest)
+      }
+      return value
+    },
+  )
+  const entry = { generation, promise }
+  inFlight.set(path, entry)
+  const done = () => {
+    if (inFlight.get(path) === entry) inFlight.delete(path)
+  }
+  promise.then(done, done)
+  return promise
+}
+
+/** A read, plus `.peek` for what the same read returned last time (or undefined). */
+function reader<A extends unknown[], T>(path: (...args: A) => string) {
+  return Object.assign((...args: A) => read<T>(path(...args)), {
+    peek: (...args: A) => remembered.get(path(...args)) as T | undefined,
+  })
+}
+
+/** Writes go through here, so a read started before one is never reused after it. */
+const write = {
+  post: <T>(path: string, body?: unknown) => {
+    generation += 1
+    return api.post<T>(path, body)
+  },
+  del: <T>(path: string) => {
+    generation += 1
+    return api.del<T>(path)
+  },
+}
+
+/** For writes made outside `write` (uploads). */
+export const changed = () => {
+  generation += 1
+}
+
+export const capabilities = reader<[string], Capabilities>((roomId) => base(roomId))
+
+export const subjects = reader<[string], { subjects: Subject[] }>(
+  (roomId) => `${base(roomId)}/subjects`,
+)
 
 export const createSubject = (roomId: string, input: { name: string; code?: string; blurb?: string }) =>
-  api.post<{ subject: Subject }>(`${base(roomId)}/subjects`, input)
+  write.post<{ subject: Subject }>(`${base(roomId)}/subjects`, input)
 
 export const deleteSubject = (roomId: string, subjectId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/subjects/${subjectId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/subjects/${subjectId}`)
 
-export const resources = (roomId: string, subjectId: string) =>
-  api.get<{ resources: StudyResource[] }>(`${base(roomId)}/resources?subjectId=${subjectId}`)
+export const resources = reader<[string, string], { resources: StudyResource[] }>(
+  (roomId, subjectId) => `${base(roomId)}/resources?subjectId=${subjectId}`,
+)
 
 /**
  * Upload a document.
@@ -224,6 +304,7 @@ export async function uploadResource(
      boundary. Without it this posts to a path the SPA answers with its own
      HTML, and the failure reads as "that upload did not work" with nothing
      in the server log, because the server never saw it. */
+  changed()
   const response = await fetch(`${API_BASE}/api${base(roomId)}/resources`, {
     method: 'POST',
     headers,
@@ -244,22 +325,25 @@ export async function uploadResource(
 }
 
 export const retryResource = (roomId: string, resourceId: string) =>
-  api.post<{ ok: true }>(`${base(roomId)}/resources/${resourceId}/retry`)
+  write.post<{ ok: true }>(`${base(roomId)}/resources/${resourceId}/retry`)
 
 export const deleteResource = (roomId: string, resourceId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/resources/${resourceId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/resources/${resourceId}`)
 
-export const syllabus = (roomId: string, subjectId: string) =>
-  api.get<{ syllabus: Syllabus | null }>(`${base(roomId)}/syllabus?subjectId=${subjectId}`)
+export const syllabus = reader<[string, string], { syllabus: Syllabus | null }>(
+  (roomId, subjectId) => `${base(roomId)}/syllabus?subjectId=${subjectId}`,
+)
 
 export const readSyllabus = (roomId: string, resourceId: string) =>
-  api.post<{ syllabus: Syllabus }>(`${base(roomId)}/syllabus`, { resourceId })
+  write.post<{ syllabus: Syllabus }>(`${base(roomId)}/syllabus`, { resourceId })
 
-export const nextUp = (roomId: string, subjectId: string) =>
-  api.get<{ suggestions: Suggestion[] }>(`${base(roomId)}/next?subjectId=${subjectId}`)
+export const nextUp = reader<[string, string], { suggestions: Suggestion[] }>(
+  (roomId, subjectId) => `${base(roomId)}/next?subjectId=${subjectId}`,
+)
 
-export const mcqSets = (roomId: string, subjectId: string) =>
-  api.get<{ sets: McqSetSummary[] }>(`${base(roomId)}/mcq?subjectId=${subjectId}`)
+export const mcqSets = reader<[string, string], { sets: McqSetSummary[] }>(
+  (roomId, subjectId) => `${base(roomId)}/mcq?subjectId=${subjectId}`,
+)
 
 export const createMcq = (
   roomId: string,
@@ -271,10 +355,11 @@ export const createMcq = (
     /** Draw only from these documents. Absent means the whole shelf. */
     resourceIds?: string[]
   },
-) => api.post<{ set: McqSetSummary }>(`${base(roomId)}/mcq`, input)
+) => write.post<{ set: McqSetSummary }>(`${base(roomId)}/mcq`, input)
 
-export const mcqSet = (roomId: string, setId: string) =>
-  api.get<{ set: McqSet; attempt: McqAttempt | null }>(`${base(roomId)}/mcq/${setId}`)
+export const mcqSet = reader<[string, string], { set: McqSet; attempt: McqAttempt | null }>(
+  (roomId, setId) => `${base(roomId)}/mcq/${setId}`,
+)
 
 /**
  * Answer one question and find out what it was.
@@ -286,39 +371,43 @@ export const answerMcq = (
   roomId: string,
   setId: string,
   input: { attemptId: string | null; questionId: string; chosenIndex: number },
-) => api.post<{ attempt: McqAttempt }>(`${base(roomId)}/mcq/${setId}/answers`, input)
+) => write.post<{ attempt: McqAttempt }>(`${base(roomId)}/mcq/${setId}/answers`, input)
 
 export const deleteMcq = (roomId: string, setId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/mcq/${setId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/mcq/${setId}`)
 
-export const notes = (roomId: string, subjectId: string) =>
-  api.get<{ notes: NoteSummary[] }>(`${base(roomId)}/notes?subjectId=${subjectId}`)
+export const notes = reader<[string, string], { notes: NoteSummary[] }>(
+  (roomId, subjectId) => `${base(roomId)}/notes?subjectId=${subjectId}`,
+)
 
-export const note = (roomId: string, noteId: string) =>
-  api.get<{ note: Note }>(`${base(roomId)}/notes/${noteId}`)
+export const note = reader<[string, string], { note: Note }>(
+  (roomId, noteId) => `${base(roomId)}/notes/${noteId}`,
+)
 
 export const createNote = (
   roomId: string,
   input: { subjectId: string; topic: string; depth: string; resourceIds?: string[] },
-) => api.post<{ note: Note }>(`${base(roomId)}/notes`, input)
+) => write.post<{ note: Note }>(`${base(roomId)}/notes`, input)
 
 export const deleteNote = (roomId: string, noteId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/notes/${noteId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/notes/${noteId}`)
 
-export const problems = (roomId: string, subjectId: string) =>
-  api.get<{ problems: ProblemSummary[] }>(`${base(roomId)}/coding?subjectId=${subjectId}`)
+export const problems = reader<[string, string], { problems: ProblemSummary[] }>(
+  (roomId, subjectId) => `${base(roomId)}/coding?subjectId=${subjectId}`,
+)
 
 export const createProblem = (
   roomId: string,
   input: { subjectId: string; topic: string; difficulty: string; resourceIds?: string[]; count?: number },
 ) =>
-  api.post<{
+  write.post<{
     problem: { id: string; title: string; difficulty: string }
     problems?: { id: string; title: string; difficulty: string }[]
   }>(`${base(roomId)}/coding`, input)
 
-export const problem = (roomId: string, problemId: string) =>
-  api.get<{ problem: Problem }>(`${base(roomId)}/coding/${problemId}`)
+export const problem = reader<[string, string], { problem: Problem }>(
+  (roomId, problemId) => `${base(roomId)}/coding/${problemId}`,
+)
 
 export const submitCode = (
   roomId: string,
@@ -330,11 +419,12 @@ export const submitCode = (
     /** What the program printed for each case, when it ran on this device. */
     outputs?: { id: string; stdout: string; error: string | null }[]
   },
-) => api.post<{ verdict: Verdict }>(`${base(roomId)}/coding/${problemId}/submissions`, input)
+) => write.post<{ verdict: Verdict }>(`${base(roomId)}/coding/${problemId}/submissions`, input)
 
 /** Every case's input — never the expected output — for running on this device. */
-export const problemInputs = (roomId: string, problemId: string) =>
-  api.get<{ cases: { id: string; input: string; hidden: boolean }[] }>(`${base(roomId)}/coding/${problemId}/inputs`)
+export const problemInputs = reader<[string, string], { cases: { id: string; input: string; hidden: boolean }[] }>(
+  (roomId, problemId) => `${base(roomId)}/coding/${problemId}/inputs`,
+)
 
 /**
  * Remarks on a run that already happened.
@@ -347,19 +437,20 @@ export const reviewCode = (
   roomId: string,
   problemId: string,
   input: { language: string; code: string; verdict: Verdict },
-) => api.post<{ remarks: string }>(`${base(roomId)}/coding/${problemId}/review`, input)
+) => write.post<{ remarks: string }>(`${base(roomId)}/coding/${problemId}/review`, input)
 
 /** Re-run the generator's own check over an existing problem's cases. */
 export const recheckCases = (roomId: string, problemId: string) =>
-  api.post<{ removed: number; corrected?: number; remaining: number }>(
+  write.post<{ removed: number; corrected?: number; remaining: number }>(
     `${base(roomId)}/coding/${problemId}/recheck`,
   )
 
 export const deleteProblem = (roomId: string, problemId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/coding/${problemId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/coding/${problemId}`)
 
-export const progress = (roomId: string, subjectId: string) =>
-  api.get<{ progress: Progress }>(`${base(roomId)}/progress?subjectId=${subjectId}`)
+export const progress = reader<[string, string], { progress: Progress }>(
+  (roomId, subjectId) => `${base(roomId)}/progress?subjectId=${subjectId}`,
+)
 
 export type AssistantMode = 'explain' | 'hint' | 'coding' | 'ask'
 
@@ -381,20 +472,21 @@ export type AssistantMessage = {
   createdAt: string
 }
 
-export const assistantHistory = (roomId: string, subjectId: string) =>
-  api.get<{ messages: AssistantMessage[] }>(`${base(roomId)}/assistant?subjectId=${subjectId}`)
+export const assistantHistory = reader<[string, string], { messages: AssistantMessage[] }>(
+  (roomId, subjectId) => `${base(roomId)}/assistant?subjectId=${subjectId}`,
+)
 
 export const assistantAsk = (
   roomId: string,
   input: { subjectId: string; mode: AssistantMode; message: string; focus?: Focus | null },
 ) =>
-  api.post<{ reply: { content: string; grounded: boolean; sources: string[] } }>(
+  write.post<{ reply: { content: string; grounded: boolean; sources: string[] } }>(
     `${base(roomId)}/assistant`,
     input,
   )
 
 export const assistantClear = (roomId: string, subjectId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/assistant?subjectId=${subjectId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/assistant?subjectId=${subjectId}`)
 
 // ─── Explainers ───────────────────────────────────────────────────────────────
 
@@ -448,13 +540,13 @@ export type ExplainerSummary = {
 
 export type Explainer = ExplainerSummary & { beats: Beat[] }
 
-export const explainers = (roomId: string, subjectId: string) =>
-  api.get<{ explainers: ExplainerSummary[] }>(
-    `${base(roomId)}/explainers?subjectId=${subjectId}`,
-  )
+export const explainers = reader<[string, string], { explainers: ExplainerSummary[] }>(
+  (roomId, subjectId) => `${base(roomId)}/explainers?subjectId=${subjectId}`,
+)
 
-export const explainer = (roomId: string, explainerId: string) =>
-  api.get<{ explainer: Explainer }>(`${base(roomId)}/explainers/${explainerId}`)
+export const explainer = reader<[string, string], { explainer: Explainer }>(
+  (roomId, explainerId) => `${base(roomId)}/explainers/${explainerId}`,
+)
 
 export const createExplainer = (
   roomId: string,
@@ -465,14 +557,14 @@ export const createExplainer = (
     voice?: string
     resourceIds?: string[]
   },
-) => api.post<{ explainer: ExplainerSummary }>(`${base(roomId)}/explainers`, input)
+) => write.post<{ explainer: ExplainerSummary }>(`${base(roomId)}/explainers`, input)
 
 /** Build a failed lesson again, keeping the topic and the script it got to. */
 export const retryExplainer = (roomId: string, explainerId: string) =>
-  api.post<{ explainer: ExplainerSummary }>(
+  write.post<{ explainer: ExplainerSummary }>(
     `${base(roomId)}/explainers/${explainerId}/retry`,
     {},
   )
 
 export const deleteExplainer = (roomId: string, explainerId: string) =>
-  api.del<{ ok: true }>(`${base(roomId)}/explainers/${explainerId}`)
+  write.del<{ ok: true }>(`${base(roomId)}/explainers/${explainerId}`)

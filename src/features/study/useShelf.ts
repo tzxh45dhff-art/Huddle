@@ -28,6 +28,9 @@ export function useShelf(roomId: string, subjectId: string | null): Shelf {
       setSyllabusId(null)
       return
     }
+    /* Last known shelf first, so the picker is not empty while it is asked again. */
+    setRows((studyApi.resources.peek(roomId, subjectId)?.resources ?? []).filter((row) => row.status === 'ready'))
+    setSyllabusId(studyApi.syllabus.peek(roomId, subjectId)?.syllabus?.resourceId ?? null)
 
     let cancelled = false
     void Promise.all([

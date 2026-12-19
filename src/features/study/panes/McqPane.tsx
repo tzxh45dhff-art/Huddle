@@ -57,10 +57,11 @@ export default function McqPane({ roomId, subject, caps, capsProblem, announce, 
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setSets(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setSets(subjectId ? (studyApi.mcqSets.peek(roomId, subjectId)?.sets ?? null) : null)
     setOpen(null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   const generate = async (
     topic: string,

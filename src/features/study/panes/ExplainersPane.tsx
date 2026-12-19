@@ -56,10 +56,11 @@ export default function ExplainersPane({ roomId, subject, caps, capsProblem, ann
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setRows(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setRows(subjectId ? (studyApi.explainers.peek(roomId, subjectId)?.explainers ?? null) : null)
     setOpen(null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   useEffect(() => {
     if (seed) setTopic(seed)

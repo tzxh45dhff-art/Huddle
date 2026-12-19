@@ -35,14 +35,63 @@ import { petCue, useHoldPetScene } from '@/features/pet/petCues'
    notes pane pulls a markdown renderer and a diagram engine, and the coding
    pane pulls an entire editor — loading all of that to show a dashboard would
    make the cheapest thing here the slowest. */
-const HomePane = lazyChunk(() => import('@/features/study/panes/HomePane'))
-const ResourcesPane = lazyChunk(() => import('@/features/study/panes/ResourcesPane'))
-const McqPane = lazyChunk(() => import('@/features/study/panes/McqPane'))
-const NotesPane = lazyChunk(() => import('@/features/study/panes/NotesPane'))
-const CodingPane = lazyChunk(() => import('@/features/study/panes/CodingPane'))
-const ExplainersPane = lazyChunk(() => import('@/features/study/panes/ExplainersPane'))
-const ProgressPane = lazyChunk(() => import('@/features/study/panes/ProgressPane'))
+const loadHome = () => import('@/features/study/panes/HomePane')
+const PANE_CODE = [
+  loadHome,
+  () => import('@/features/study/panes/ResourcesPane'),
+  () => import('@/features/study/panes/McqPane'),
+  () => import('@/features/study/panes/NotesPane'),
+  () => import('@/features/study/panes/CodingPane'),
+  () => import('@/features/study/panes/ExplainersPane'),
+  () => import('@/features/study/panes/ProgressPane'),
+] as const
+const HomePane = lazyChunk(loadHome)
+const ResourcesPane = lazyChunk(PANE_CODE[1])
+const McqPane = lazyChunk(PANE_CODE[2])
+const NotesPane = lazyChunk(PANE_CODE[3])
+const CodingPane = lazyChunk(PANE_CODE[4])
+const ExplainersPane = lazyChunk(PANE_CODE[5])
+const ProgressPane = lazyChunk(PANE_CODE[6])
 const Tutor = lazyChunk(() => import('@/features/study/Tutor'))
+
+/** The subject last open in each room, so a return visit can ask for its data straight away. */
+const LAST_SUBJECT = 'huddle.study.subject'
+const lastSubject = (roomId: string): string | null => {
+  try {
+    return (JSON.parse(localStorage.getItem(LAST_SUBJECT) ?? '{}') as Record<string, string>)[roomId] ?? null
+  } catch {
+    return null
+  }
+}
+const rememberSubject = (roomId: string, subjectId: string) => {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_SUBJECT) ?? '{}') as Record<string, string>
+    localStorage.setItem(LAST_SUBJECT, JSON.stringify({ ...all, [roomId]: subjectId }))
+  } catch {
+    /* Storage refused: the first subject opens instead, which is what used to happen anyway. */
+  }
+}
+
+/**
+ * Start everything a visit to Study will want, at once.
+ *
+ * It used to be a queue: the subjects, then — once they arrived — the code for
+ * the first pane, then that pane's data, a third of a second through the
+ * tunnel each. With the subject remembered from last time, its data is asked
+ * for alongside the subjects, and the other panes' code comes down in the
+ * background so switching tabs never waits for a download.
+ */
+function prefetch(roomId: string, subjectId: string | null) {
+  if (subjectId) {
+    void studyApi.progress(roomId, subjectId).catch(() => undefined)
+    void studyApi.resources(roomId, subjectId).catch(() => undefined)
+    void studyApi.syllabus(roomId, subjectId).catch(() => undefined)
+  }
+  void loadHome().catch(() => undefined)
+  const rest = () => PANE_CODE.slice(1).forEach((load) => void load().catch(() => undefined))
+  if ('requestIdleCallback' in window) window.requestIdleCallback(rest, { timeout: 3000 })
+  else setTimeout(rest, 1500)
+}
 
 const EASE = [0.16, 1, 0.3, 1] as const
 
@@ -102,8 +151,17 @@ export function StudyStage({
   origin?: DOMRect | null
 }) {
   const [tab, setTab] = useState<StudyTab>('home')
-  const [subjects, setSubjects] = useState<studyApi.Subject[] | null>(null)
-  const [subjectId, setSubjectId] = useState<string | null>(null)
+  const [subjects, setSubjects] = useState<studyApi.Subject[] | null>(
+    () => studyApi.subjects.peek(roomId)?.subjects ?? null,
+  )
+  const [subjectId, setSubjectId] = useState<string | null>(() => {
+    const last = lastSubject(roomId)
+    const known = studyApi.subjects.peek(roomId)?.subjects
+    return known ? (known.find((row) => row.id === last)?.id ?? known[0]?.id ?? null) : last
+  })
+  useEffect(() => {
+    if (subjectId) rememberSubject(roomId, subjectId)
+  }, [roomId, subjectId])
   const [error, setError] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -141,8 +199,9 @@ export function StudyStage({
   }, [roomId])
 
   useEffect(() => {
+    prefetch(roomId, lastSubject(roomId))
     void loadSubjects()
-  }, [loadSubjects])
+  }, [roomId, loadSubjects])
 
   /* Asked separately from the subjects, and asked again if it does not land.
      What this server can do is what every generator here is gated on, so a

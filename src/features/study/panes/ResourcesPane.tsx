@@ -48,10 +48,11 @@ export default function ResourcesPane({ roomId, subject, caps, announce }: PaneP
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setRows(null)
-    setSyllabus(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setRows(subjectId ? (studyApi.resources.peek(roomId, subjectId)?.resources ?? null) : null)
+    setSyllabus(subjectId ? (studyApi.syllabus.peek(roomId, subjectId)?.syllabus ?? null) : null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   /*
    * Poll only while something is actually being read.

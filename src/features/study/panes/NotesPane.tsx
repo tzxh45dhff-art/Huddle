@@ -42,10 +42,11 @@ export default function NotesPane({ roomId, subject, caps, capsProblem, announce
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setRows(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setRows(subjectId ? (studyApi.notes.peek(roomId, subjectId)?.notes ?? null) : null)
     setOpen(null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   /* A highlight belongs to the note it was made in — carrying it into the next
      one would offer to explain a passage that is no longer on screen. */

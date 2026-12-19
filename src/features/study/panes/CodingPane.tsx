@@ -69,10 +69,11 @@ export default function CodingPane({ roomId, subject, caps, capsProblem, announc
   }, [roomId, subjectId])
 
   useEffect(() => {
-    setRows(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setRows(subjectId ? (studyApi.problems.peek(roomId, subjectId)?.problems ?? null) : null)
     setOpen(null)
     void load()
-  }, [load])
+  }, [load, roomId, subjectId])
 
   const generate = async (topic: string, difficulty: string, count: number, resourceIds?: string[]) => {
     if (!subjectId) return

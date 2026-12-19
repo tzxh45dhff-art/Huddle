@@ -19,7 +19,8 @@ export default function ProgressPane({ roomId, subject }: PaneProps) {
   useEffect(() => {
     if (!subjectId) return
     let cancelled = false
-    setProgress(null)
+    /* What this subject showed last time, at once; the fresh list follows. */
+    setProgress(studyApi.progress.peek(roomId, subjectId)?.progress ?? null)
 
     void studyApi
       .progress(roomId, subjectId)
